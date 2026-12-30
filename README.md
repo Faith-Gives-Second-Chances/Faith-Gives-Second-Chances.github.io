@@ -102,12 +102,13 @@ You can also run the SQL first. The current live Members page will keep working 
 2. Open https://faith-gives-second-chances.github.io/admin.html
 3. Read each person’s registration details next to their requests.
 4. Click **Approve**, **Deny**, **Grant**, **Revoke**, or **Approve all**.
-5. Use **Change type** if someone registered under the wrong heading.
-6. Add a section, or edit a section’s title, content, and who it is meant for.
+5. Read **Who are you and how would you like to be involved?**, then click **Assign role**.
+6. After a role is assigned, approve section requests. A role does not make someone an admin.
+7. Add a section, or edit a section’s title, content, and which roles can see it.
 
 A member cannot approve themselves, and an admin cannot remove their own access from this page. Removing access takes effect the next time that person’s browser asks Supabase for the notes.
 
-If an older account has no finished profile, that person is asked to fill it in the next time they log in.
+If an older account has no finished profile, that person is asked to fill it in the next time they log in. Until an admin assigns a role, a member sees **Waiting for approval** and no private sections.
 
 ### How to change a private section later
 

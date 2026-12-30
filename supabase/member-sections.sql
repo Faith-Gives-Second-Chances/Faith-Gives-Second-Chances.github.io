@@ -1,14 +1,23 @@
--- Faith Gives Second Chances: profiles, types, and per-section access
+-- Faith Gives Second Chances: profiles, assigned roles, and per-section access
 -- Paste this whole file into the Supabase SQL Editor and click Run.
 -- Safe to run more than once. Does not contain passwords or secret keys.
 -- Apply after supabase/members-content.sql.
 -- Registration answers except the password are stored on public.member_profiles.
+-- Ministry roles live in public.member_roles. They are not admin powers.
 -- Later forms can be added as their own tables, with RLS for who may see each
 -- form and each answer. This migration does not build those forms.
 
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 grant usage on schema private to authenticated;
+
+create table if not exists public.member_roles (
+  id text primary key,
+  label text not null,
+  level integer not null,
+  sort_order integer not null default 0,
+  constraint member_roles_level_check check (level between 1 and 4)
+);
 
 create table if not exists public.member_sections (
   id uuid primary key default gen_random_uuid(),
@@ -36,33 +45,20 @@ create table if not exists public.member_profiles (
 alter table public.member_profiles add column if not exists full_name text;
 alter table public.member_profiles add column if not exists phone text;
 alter table public.member_profiles add column if not exists city_state text;
-alter table public.member_profiles add column if not exists member_type text;
 alter table public.member_profiles add column if not exists organization_name text;
-alter table public.member_profiles add column if not exists why_joining text;
+alter table public.member_profiles add column if not exists involvement text;
+alter table public.member_profiles add column if not exists assigned_role text;
 alter table public.member_profiles add column if not exists profile_complete boolean not null default false;
 
-alter table public.member_profiles drop constraint if exists member_profiles_type_check;
+alter table public.member_profiles drop constraint if exists member_profiles_assigned_role_fkey;
 alter table public.member_profiles
-  add constraint member_profiles_type_check
-  check (
-    member_type is null
-    or member_type in (
-      'participant',
-      'mentor',
-      'volunteer',
-      'church',
-      'partner',
-      'supporter'
-    )
-  );
+  add constraint member_profiles_assigned_role_fkey
+  foreign key (assigned_role) references public.member_roles(id);
 
-create table if not exists public.member_section_types (
+create table if not exists public.member_section_roles (
   section_id uuid not null references public.member_sections(id) on delete cascade,
-  member_type text not null,
-  primary key (section_id, member_type),
-  constraint member_section_types_type_check check (
-    member_type in ('participant', 'mentor', 'volunteer', 'church', 'partner', 'supporter')
-  )
+  role_id text not null references public.member_roles(id) on delete cascade,
+  primary key (section_id, role_id)
 );
 
 create table if not exists public.section_access (
@@ -76,23 +72,42 @@ create table if not exists public.section_access (
   constraint section_access_status_check check (status in ('pending', 'approved', 'denied', 'revoked'))
 );
 
+alter table public.member_roles enable row level security;
 alter table public.member_sections enable row level security;
 alter table public.member_section_content enable row level security;
-alter table public.member_section_types enable row level security;
+alter table public.member_section_roles enable row level security;
 alter table public.member_profiles enable row level security;
 alter table public.section_access enable row level security;
 
+revoke all on table public.member_roles from anon, authenticated, public;
 revoke all on table public.member_sections from anon, authenticated, public;
 revoke all on table public.member_section_content from anon, authenticated, public;
-revoke all on table public.member_section_types from anon, authenticated, public;
+revoke all on table public.member_section_roles from anon, authenticated, public;
 revoke all on table public.member_profiles from anon, authenticated, public;
 revoke all on table public.section_access from anon, authenticated, public;
 
+grant select on table public.member_roles to authenticated;
 grant select, insert, update on table public.member_sections to authenticated;
 grant select, insert, update on table public.member_section_content to authenticated;
-grant select, insert, delete on table public.member_section_types to authenticated;
+grant select, insert, delete on table public.member_section_roles to authenticated;
 grant select, update on table public.member_profiles to authenticated;
 grant select, insert, update on table public.section_access to authenticated;
+
+insert into public.member_roles (id, label, level, sort_order)
+values
+  ('board_member', 'Board member', 1, 1),
+  ('hr', 'HR', 1, 2),
+  ('manager', 'Manager', 2, 3),
+  ('case_manager', 'Case manager', 3, 4),
+  ('peer_support', 'Peer support', 3, 5),
+  ('counselor', 'Counselor', 3, 6),
+  ('staff', 'Staff', 3, 7),
+  ('volunteer', 'Volunteer', 3, 8),
+  ('client', 'Client', 4, 9)
+on conflict (id) do update
+  set label = excluded.label,
+      level = excluded.level,
+      sort_order = excluded.sort_order;
 
 create or replace function private.is_admin()
 returns boolean
@@ -134,38 +149,13 @@ set search_path = ''
 as $$
   select exists (
     select 1
-    from public.member_section_types t
+    from public.member_section_roles t
     join public.member_profiles p
       on p.user_id = (select auth.uid())
     where t.section_id = p_section_id
-      and p.member_type is not null
-      and t.member_type = p.member_type
+      and p.assigned_role is not null
+      and t.role_id = p.assigned_role
   );
-$$;
-
-create or replace function private.file_type_requests(p_user_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_type text;
-begin
-  select member_type into v_type
-  from public.member_profiles
-  where user_id = p_user_id;
-
-  if v_type is null then
-    return;
-  end if;
-
-  insert into public.section_access (user_id, section_id, status)
-  select p_user_id, t.section_id, 'pending'
-  from public.member_section_types t
-  where t.member_type = v_type
-  on conflict (user_id, section_id) do nothing;
-end;
 $$;
 
 create or replace function private.handle_new_user()
@@ -176,28 +166,19 @@ set search_path = ''
 as $$
 declare
   meta jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
-  v_type text := nullif(meta ->> 'member_type', '');
-  v_org text := nullif(meta ->> 'organization_name', '');
   v_complete boolean := false;
 begin
-  if v_type in ('participant', 'mentor', 'volunteer', 'church', 'partner', 'supporter')
-     and nullif(meta ->> 'full_name', '') is not null
+  if nullif(meta ->> 'full_name', '') is not null
      and nullif(meta ->> 'phone', '') is not null
      and nullif(meta ->> 'city_state', '') is not null
-     and nullif(meta ->> 'why_joining', '') is not null
-     and (
-       v_type not in ('church', 'partner')
-       or v_org is not null
-     )
+     and nullif(meta ->> 'involvement', '') is not null
   then
     v_complete := true;
-  else
-    v_type := null;
   end if;
 
   insert into public.member_profiles (
-    user_id, email, role, full_name, phone, city_state, member_type,
-    organization_name, why_joining, profile_complete
+    user_id, email, role, full_name, phone, city_state,
+    organization_name, involvement, assigned_role, profile_complete
   )
   values (
     new.id,
@@ -206,17 +187,13 @@ begin
     nullif(meta ->> 'full_name', ''),
     nullif(meta ->> 'phone', ''),
     nullif(meta ->> 'city_state', ''),
-    v_type,
-    v_org,
-    nullif(meta ->> 'why_joining', ''),
+    nullif(meta ->> 'organization_name', ''),
+    nullif(meta ->> 'involvement', ''),
+    null,
     v_complete
   )
   on conflict (user_id) do update
     set email = excluded.email;
-
-  if v_complete then
-    perform private.file_type_requests(new.id);
-  end if;
 
   return new;
 end;
@@ -225,7 +202,6 @@ $$;
 revoke all on function private.is_admin() from public, anon;
 revoke all on function private.has_section_access(uuid) from public, anon;
 revoke all on function private.section_matches_member(uuid) from public, anon;
-revoke all on function private.file_type_requests(uuid) from public, anon, authenticated;
 revoke all on function private.handle_new_user() from public, anon, authenticated;
 grant execute on function private.is_admin() to authenticated;
 grant execute on function private.has_section_access(uuid) to authenticated;
@@ -237,33 +213,7 @@ create trigger on_auth_user_created
   for each row
   execute function private.handle_new_user();
 
-create or replace function private.handle_profile_change()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.profile_complete
-     and new.member_type is not null
-     and (
-       old.profile_complete is distinct from true
-       or new.member_type is distinct from old.member_type
-     )
-  then
-    perform private.file_type_requests(new.user_id);
-  end if;
-  return new;
-end;
-$$;
-
-revoke all on function private.handle_profile_change() from public, anon, authenticated;
-
 drop trigger if exists on_member_profile_changed on public.member_profiles;
-create trigger on_member_profile_changed
-  after update on public.member_profiles
-  for each row
-  execute function private.handle_profile_change();
 
 insert into public.member_profiles (user_id, email, role)
 select id, coalesce(email, ''), 'member'
@@ -278,11 +228,10 @@ where user_id = '21585464-a3f8-477e-915d-51fb70580966';
 insert into public.member_sections (slug, title, sort_order)
 values
   ('welcome', 'Welcome', 1),
-  ('the-way-program', 'The Way Program', 2),
-  ('mentors', 'Mentors', 3),
-  ('volunteer-corner', 'Volunteer Corner', 4),
-  ('church-and-partners', 'Church and Partners', 5),
-  ('supporters', 'Supporters', 6)
+  ('level-1-leadership', 'Level 1 Leadership', 2),
+  ('level-2-managers', 'Level 2 Managers', 3),
+  ('level-3-care-team', 'Level 3 Care Team', 4),
+  ('level-4-clients', 'Level 4 Clients', 5)
 on conflict (slug) do nothing;
 
 insert into public.member_section_content (section_id, body)
@@ -292,49 +241,48 @@ select s.id,
       (select body from public.members_content where id = 1),
       'This is the members area for Faith Gives Second Chances.'
     )
-    when 'the-way-program' then
-      'Placeholder section: The Way Program.' || chr(10) || chr(10) ||
-      'Private notes for program participants and mentors will appear here.'
-    when 'mentors' then
-      'Placeholder section: Mentors.' || chr(10) || chr(10) ||
-      'Private mentor notes will appear here after Raymond adds them.'
-    when 'volunteer-corner' then
-      'Placeholder section: Volunteer Corner.' || chr(10) || chr(10) ||
-      'Private volunteer notes will appear here after Raymond adds them.'
-    when 'church-and-partners' then
-      'Placeholder section: Church and Partners.' || chr(10) || chr(10) ||
-      'Private notes for churches and partner organizations will appear here.'
-    when 'supporters' then
-      'Placeholder section: Supporters.' || chr(10) || chr(10) ||
-      'Private supporter notes will appear here after Raymond adds them.'
+    when 'level-1-leadership' then
+      'Placeholder section: Level 1 Leadership.' || chr(10) || chr(10) ||
+      'Private notes for board members and HR will appear here.'
+    when 'level-2-managers' then
+      'Placeholder section: Level 2 Managers.' || chr(10) || chr(10) ||
+      'Private notes for managers will appear here.'
+    when 'level-3-care-team' then
+      'Placeholder section: Level 3 Care Team.' || chr(10) || chr(10) ||
+      'Private notes for case managers, peer support, counselors, staff, and volunteers will appear here.'
+    when 'level-4-clients' then
+      'Placeholder section: Level 4 Clients.' || chr(10) || chr(10) ||
+      'Private notes for clients will appear here.'
     else ''
   end
 from public.member_sections s
 where s.slug in (
-  'welcome', 'the-way-program', 'mentors', 'volunteer-corner', 'church-and-partners', 'supporters'
+  'welcome', 'level-1-leadership', 'level-2-managers', 'level-3-care-team', 'level-4-clients'
 )
 on conflict (section_id) do nothing;
 
-insert into public.member_section_types (section_id, member_type)
-select s.id, t.member_type
+insert into public.member_section_roles (section_id, role_id)
+select s.id, r.id
+from public.member_sections s
+cross join public.member_roles r
+where s.slug = 'welcome'
+on conflict do nothing;
+
+insert into public.member_section_roles (section_id, role_id)
+select s.id, r.role_id
 from public.member_sections s
 join (
   values
-    ('welcome', 'participant'),
-    ('welcome', 'mentor'),
-    ('welcome', 'volunteer'),
-    ('welcome', 'church'),
-    ('welcome', 'partner'),
-    ('welcome', 'supporter'),
-    ('the-way-program', 'participant'),
-    ('the-way-program', 'mentor'),
-    ('mentors', 'participant'),
-    ('mentors', 'mentor'),
-    ('volunteer-corner', 'volunteer'),
-    ('church-and-partners', 'church'),
-    ('church-and-partners', 'partner'),
-    ('supporters', 'supporter')
-) as t(slug, member_type) on t.slug = s.slug
+    ('level-1-leadership', 'board_member'),
+    ('level-1-leadership', 'hr'),
+    ('level-2-managers', 'manager'),
+    ('level-3-care-team', 'case_manager'),
+    ('level-3-care-team', 'peer_support'),
+    ('level-3-care-team', 'counselor'),
+    ('level-3-care-team', 'staff'),
+    ('level-3-care-team', 'volunteer'),
+    ('level-4-clients', 'client')
+) as r(slug, role_id) on r.slug = s.slug
 on conflict do nothing;
 
 insert into public.section_access (user_id, section_id, status, decided_at, decided_by)
@@ -366,9 +314,17 @@ create policy "Approved members can read members content"
     )
   );
 
+drop policy if exists "Signed-in members can read roles" on public.member_roles;
+create policy "Signed-in members can read roles"
+  on public.member_roles
+  for select
+  to authenticated
+  using (true);
+
 drop policy if exists "Signed-in members can list sections" on public.member_sections;
 drop policy if exists "Members see sections for their type" on public.member_sections;
-create policy "Members see sections for their type"
+drop policy if exists "Members see sections for their assigned role" on public.member_sections;
+create policy "Members see sections for their assigned role"
   on public.member_sections
   for select
   to authenticated
@@ -417,9 +373,10 @@ create policy "Admins can edit section content"
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
 
-drop policy if exists "Members can read matching section types" on public.member_section_types;
-create policy "Members can read matching section types"
-  on public.member_section_types
+drop policy if exists "Members can read matching section types" on public.member_section_roles;
+drop policy if exists "Members can read matching section roles" on public.member_section_roles;
+create policy "Members can read matching section roles"
+  on public.member_section_roles
   for select
   to authenticated
   using (
@@ -427,16 +384,18 @@ create policy "Members can read matching section types"
     or (select private.section_matches_member(section_id))
   );
 
-drop policy if exists "Admins can tag section types" on public.member_section_types;
-create policy "Admins can tag section types"
-  on public.member_section_types
+drop policy if exists "Admins can tag section types" on public.member_section_roles;
+drop policy if exists "Admins can tag section roles" on public.member_section_roles;
+create policy "Admins can tag section roles"
+  on public.member_section_roles
   for insert
   to authenticated
   with check ((select private.is_admin()));
 
-drop policy if exists "Admins can untag section types" on public.member_section_types;
-create policy "Admins can untag section types"
-  on public.member_section_types
+drop policy if exists "Admins can untag section types" on public.member_section_roles;
+drop policy if exists "Admins can untag section roles" on public.member_section_roles;
+create policy "Admins can untag section roles"
+  on public.member_section_roles
   for delete
   to authenticated
   using ((select private.is_admin()));
@@ -465,7 +424,7 @@ create policy "Members can complete their profile once"
     user_id = (select auth.uid())
     and role = 'member'
     and profile_complete = true
-    and member_type in ('participant', 'mentor', 'volunteer', 'church', 'partner', 'supporter')
+    and assigned_role is null
   );
 
 drop policy if exists "Admins can update member profiles" on public.member_profiles;

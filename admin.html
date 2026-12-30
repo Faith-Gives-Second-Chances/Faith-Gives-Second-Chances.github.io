@@ -7,7 +7,7 @@
 <h2>Pending requests</h2>
 <div id="admin-pending" class="admin-block"></div>
 <h2>Members and section access</h2>
-<p>Approve, deny, or revoke one section at a time. You can also grant a section without a request. You cannot remove your own access.</p>
+<p>Read each person’s answer, then assign a role. A role does not make someone an admin. After a role is assigned, approve, deny, revoke, or grant each section. You cannot remove your own access.</p>
 <div id="admin-members" class="admin-block"></div>
 <h2>Private sections</h2>
 <p>Add a section or edit its title and content here. You do not need the Supabase dashboard for this.</p>
@@ -16,14 +16,7 @@
 <input id="new-section-title" name="title" type="text" required>
 <label for="new-section-body">New section content</label>
 <textarea id="new-section-body" name="body" rows="5"></textarea>
-<fieldset class="type-picks"><legend>Show this section to</legend>
-<label><input type="checkbox" name="types" value="participant"> Program participant/client</label>
-<label><input type="checkbox" name="types" value="mentor"> Mentor</label>
-<label><input type="checkbox" name="types" value="volunteer"> Volunteer</label>
-<label><input type="checkbox" name="types" value="church"> Church or pastor</label>
-<label><input type="checkbox" name="types" value="partner"> Partner organization</label>
-<label><input type="checkbox" name="types" value="supporter"> Supporter/donor</label>
-</fieldset>
+<fieldset class="type-picks" id="new-section-roles"><legend>Show this section to</legend></fieldset>
 <button class="button" type="submit">Add section</button>
 </form>
 <div id="admin-sections" class="admin-block"></div>

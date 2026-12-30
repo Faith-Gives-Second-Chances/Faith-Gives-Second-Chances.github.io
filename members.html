@@ -18,29 +18,25 @@
 <input id="phone" name="phone" type="tel" autocomplete="tel" required>
 <label for="city_state">City and state</label>
 <input id="city_state" name="city_state" type="text" required>
-<label for="member_type">I am registering as</label>
-<select id="member_type" name="member_type" required>
-<option value="">Choose one</option>
-<option value="participant">Program participant/client</option>
-<option value="mentor">Mentor</option>
-<option value="volunteer">Volunteer</option>
-<option value="church">Church or pastor</option>
-<option value="partner">Partner organization</option>
-<option value="supporter">Supporter/donor</option>
-</select>
 <label for="organization_name">Organization or church name</label>
 <input id="organization_name" name="organization_name" type="text">
-<p class="muted">Required if you are registering as a church, pastor, or partner organization.</p>
-<label for="why_joining">Why are you joining?</label>
-<textarea id="why_joining" name="why_joining" rows="4" required></textarea>
+<p class="muted">Optional.</p>
+<label for="involvement">Who are you and how would you like to be involved?</label>
+<textarea id="involvement" name="involvement" rows="4" required></textarea>
 <button class="button" type="submit">Save profile</button>
 </form>
 <p id="profile-message" class="form-message" hidden></p>
 </section>
+<section class="section content" id="members-waiting" hidden>
+<p class="kicker">Signed in as <span id="members-email-waiting"></span></p>
+<h2>Waiting for approval</h2>
+<p>Thank you for registering. An admin will read your answers and assign a role. Until then, no private sections are available.</p>
+<p><button type="button" class="button" data-logout>Logout</button></p>
+</section>
 <section class="section content" id="members-content" hidden>
 <p class="kicker">Signed in as <span id="members-email"></span></p>
 <h2>Members home</h2>
-<p>You can see the private sections meant for how you registered. Request access if needed. An admin still has to approve each section before its notes appear.</p>
+<p>You can see the private sections for your assigned role. Request access if needed. An admin still has to approve each section before its notes appear.</p>
 <p id="members-home-status" class="form-message" hidden></p>
 <div id="section-list" class="section-list"></div>
 <p><button type="button" class="button" data-logout>Logout</button></p>

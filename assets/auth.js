@@ -164,43 +164,29 @@
     if (!supabase || !session || !session.user) return { missing: false, profile: null };
     var result = await supabase
       .from("member_profiles")
-      .select("user_id, email, role, full_name, phone, city_state, member_type, organization_name, why_joining, profile_complete")
+      .select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete")
       .eq("user_id", session.user.id)
       .maybeSingle();
     if (result.error && missingRelation(result.error)) {
       return { missing: true, profile: null };
     }
-    if (result.error && /column|profile_complete|member_type/i.test(result.error.message || "")) {
+    if (result.error && /column|profile_complete|assigned_role|involvement/i.test(result.error.message || "")) {
       return { missing: true, profile: null };
     }
     return { missing: false, profile: result.data || null, error: result.error || null };
   }
 
-  var MEMBER_TYPES = [
-    ["participant", "Program participant/client"],
-    ["mentor", "Mentor"],
-    ["volunteer", "Volunteer"],
-    ["church", "Church or pastor"],
-    ["partner", "Partner organization"],
-    ["supporter", "Supporter/donor"]
-  ];
-
-  function typeLabel(value) {
-    for (var i = 0; i < MEMBER_TYPES.length; i += 1) {
-      if (MEMBER_TYPES[i][0] === value) return MEMBER_TYPES[i][1];
-    }
-    return value || "Not chosen yet";
+  function roleLabel(roles, value) {
+    var match = (roles || []).find(function (role) { return role.id === value; });
+    if (match) return "Level " + match.level + " · " + match.label;
+    return value || "No role assigned yet";
   }
 
   function profileProblem(profile) {
     if (!profile.full_name) return "Please enter your full name.";
     if (!profile.phone) return "Please enter your phone number.";
     if (!profile.city_state) return "Please enter your city and state.";
-    if (!profile.member_type) return "Please choose how you are registering.";
-    if ((profile.member_type === "church" || profile.member_type === "partner") && !profile.organization_name) {
-      return "Please enter the organization or church name.";
-    }
-    if (!profile.why_joining) return "Please say a little about why you are joining.";
+    if (!profile.involvement) return "Please say who you are and how you would like to be involved.";
     return "";
   }
 
@@ -209,9 +195,8 @@
       full_name: form.full_name.value.trim(),
       phone: form.phone.value.trim(),
       city_state: form.city_state.value.trim(),
-      member_type: form.member_type.value,
       organization_name: form.organization_name.value.trim(),
-      why_joining: form.why_joining.value.trim()
+      involvement: form.involvement.value.trim()
     };
   }
 
@@ -412,6 +397,15 @@
       return;
     }
 
+    var isAdmin = profileInfo.profile.role === "admin";
+    if (!isAdmin && !profileInfo.profile.assigned_role) {
+      var waiting = document.getElementById("members-waiting");
+      if (waiting) waiting.hidden = false;
+      var waitingEmail = document.getElementById("members-email-waiting");
+      if (waitingEmail && session.user.email) waitingEmail.textContent = session.user.email;
+      return;
+    }
+
     var content = document.getElementById("members-content");
     if (content) content.hidden = false;
     var emailEl = document.getElementById("members-email");
@@ -439,9 +433,8 @@
           full_name: answers.full_name,
           phone: answers.phone,
           city_state: answers.city_state,
-          member_type: answers.member_type,
           organization_name: answers.organization_name || null,
-          why_joining: answers.why_joining,
+          involvement: answers.involvement,
           profile_complete: true
         })
         .eq("user_id", session.user.id);
@@ -497,21 +490,38 @@
     var sectionsEl = document.getElementById("admin-sections");
     var supabase = getClient();
 
-    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, member_type, organization_name, why_joining, profile_complete").order("email");
+    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete").order("email");
     var sections = await supabase.from("member_sections").select("id, slug, title, sort_order").order("sort_order");
     var access = await supabase.from("section_access").select("user_id, section_id, status");
     var content = await supabase.from("member_section_content").select("section_id, body");
-    var types = await supabase.from("member_section_types").select("section_id, member_type");
+    var roles = await supabase.from("member_roles").select("id, label, level, sort_order").order("sort_order");
+    var types = await supabase.from("member_section_roles").select("section_id, role_id");
 
-    if (profiles.error || sections.error || access.error || content.error || types.error) {
+    if (profiles.error || sections.error || access.error || content.error || roles.error || types.error) {
       showMessage(statusEl, "Admin data could not be loaded. Apply supabase/member-sections.sql, then refresh.", "error");
       return;
+    }
+
+    var roleRows = roles.data || [];
+    var newRoleBox = document.getElementById("new-section-roles");
+    if (newRoleBox && !newRoleBox.dataset.filled) {
+      newRoleBox.dataset.filled = "1";
+      roleRows.forEach(function (role) {
+        var label = document.createElement("label");
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        box.name = "roles";
+        box.value = role.id;
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(" Level " + role.level + " · " + role.label));
+        newRoleBox.appendChild(label);
+      });
     }
 
     var typesBySection = {};
     (types.data || []).forEach(function (row) {
       if (!typesBySection[row.section_id]) typesBySection[row.section_id] = [];
-      typesBySection[row.section_id].push(row.member_type);
+      typesBySection[row.section_id].push(row.role_id);
     });
 
     var accessMap = {};
@@ -545,11 +555,11 @@
           var details = document.createElement("p");
           details.className = "muted";
           details.textContent = [
-            typeLabel(profile.member_type),
+            roleLabel(roleRows, profile.assigned_role),
             profile.phone,
             profile.city_state,
             profile.organization_name,
-            profile.why_joining
+            profile.involvement
           ].filter(Boolean).join(" · ");
           card.appendChild(details);
         }
@@ -596,30 +606,38 @@
       details.className = "muted";
       details.textContent = [
         profile.full_name || "Profile not finished",
-        typeLabel(profile.member_type),
+        roleLabel(roleRows, profile.assigned_role),
         profile.phone,
         profile.city_state,
         profile.organization_name,
-        profile.why_joining
+        profile.involvement
       ].filter(Boolean).join(" · ");
       emailTd.appendChild(details);
       if (profile.user_id !== session.user.id && profile.role !== "admin") {
         var typeSelect = document.createElement("select");
-        MEMBER_TYPES.forEach(function (pair) {
+        var blank = document.createElement("option");
+        blank.value = "";
+        blank.textContent = "Assign a role";
+        typeSelect.appendChild(blank);
+        roleRows.forEach(function (role) {
           var option = document.createElement("option");
-          option.value = pair[0];
-          option.textContent = pair[1];
-          if (profile.member_type === pair[0]) option.selected = true;
+          option.value = role.id;
+          option.textContent = "Level " + role.level + " · " + role.label;
+          if (profile.assigned_role === role.id) option.selected = true;
           typeSelect.appendChild(option);
         });
         var typeButton = document.createElement("button");
         typeButton.type = "button";
         typeButton.className = "button";
-        typeButton.textContent = "Change type";
+        typeButton.textContent = profile.assigned_role ? "Change role" : "Assign role";
         typeButton.addEventListener("click", async function () {
+          if (!typeSelect.value) {
+            showMessage(statusEl, "Choose a role first.", "error");
+            return;
+          }
           var result = await supabase
             .from("member_profiles")
-            .update({ member_type: typeSelect.value, profile_complete: true })
+            .update({ assigned_role: typeSelect.value })
             .eq("user_id", profile.user_id);
           if (result.error) showMessage(statusEl, friendlyError(result.error), "error");
           else await renderAdmin(session);
@@ -704,14 +722,14 @@
       var legend = document.createElement("legend");
       legend.textContent = "Show this section to";
       typeBox.appendChild(legend);
-      MEMBER_TYPES.forEach(function (pair) {
+      roleRows.forEach(function (role) {
         var label = document.createElement("label");
         var box = document.createElement("input");
         box.type = "checkbox";
-        box.value = pair[0];
-        box.checked = (typesBySection[section.id] || []).indexOf(pair[0]) !== -1;
+        box.value = role.id;
+        box.checked = (typesBySection[section.id] || []).indexOf(role.id) !== -1;
         label.appendChild(box);
-        label.appendChild(document.createTextNode(" " + pair[1]));
+        label.appendChild(document.createTextNode(" Level " + role.level + " · " + role.label));
         typeBox.appendChild(label);
       });
       var save = document.createElement("button");
@@ -734,10 +752,10 @@
           .from("member_section_content")
           .upsert({ section_id: section.id, body: bodyInput.value, updated_at: new Date().toISOString() });
         var chosen = Array.prototype.map.call(typeBox.querySelectorAll("input:checked"), function (el) { return el.value; });
-        var deleteTypes = await supabase.from("member_section_types").delete().eq("section_id", section.id);
+        var deleteTypes = await supabase.from("member_section_roles").delete().eq("section_id", section.id);
         var insertTypes = chosen.length
-          ? await supabase.from("member_section_types").insert(chosen.map(function (memberType) {
-              return { section_id: section.id, member_type: memberType };
+          ? await supabase.from("member_section_roles").insert(chosen.map(function (roleId) {
+              return { section_id: section.id, role_id: roleId };
             }))
           : { error: null };
         if (titleResult.error || bodyResult.error || deleteTypes.error || insertTypes.error) {
@@ -795,12 +813,12 @@
           showMessage(document.getElementById("admin-status"), friendlyError(insertBody.error), "error");
           return;
         }
-        var chosen = Array.prototype.map.call(form.querySelectorAll('input[name="types"]:checked'), function (el) {
+        var chosen = Array.prototype.map.call(form.querySelectorAll('input[name="roles"]:checked'), function (el) {
           return el.value;
         });
         if (chosen.length) {
-          var typeResult = await supabase.from("member_section_types").insert(chosen.map(function (memberType) {
-            return { section_id: insertSection.data.id, member_type: memberType };
+          var typeResult = await supabase.from("member_section_roles").insert(chosen.map(function (roleId) {
+            return { section_id: insertSection.data.id, role_id: roleId };
           }));
           if (typeResult.error) {
             showMessage(document.getElementById("admin-status"), friendlyError(typeResult.error), "error");
@@ -888,9 +906,8 @@
             full_name: answers.full_name,
             phone: answers.phone,
             city_state: answers.city_state,
-            member_type: answers.member_type,
             organization_name: answers.organization_name,
-            why_joining: answers.why_joining
+            involvement: answers.involvement
           }
         }
       });
