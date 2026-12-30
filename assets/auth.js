@@ -893,9 +893,15 @@
     var content = await supabase.from("member_section_content").select("section_id, body");
     var roles = await supabase.from("member_roles").select("id, label, level, sort_order").order("sort_order");
     var types = await supabase.from("member_section_roles").select("section_id, role_id");
+    var helpers = await supabase.from("member_helpers").select("client_id, helper_id");
+    var audit = await supabase.from("admin_audit_log").select("id, occurred_at, actor_id, action, target_user_id, target_section_id, details").order("occurred_at", { ascending: false }).limit(40);
 
     if (profiles.error || sections.error || access.error || content.error || roles.error || types.error) {
       showMessage(statusEl, "Admin data could not be loaded. Apply supabase/member-sections.sql, then refresh.", "error");
+      return;
+    }
+    if (helpers.error || audit.error) {
+      showMessage(statusEl, "Admin data could not be loaded. Apply supabase/phase3-security.sql, then refresh.", "error");
       return;
     }
 
@@ -1114,7 +1120,8 @@
         var label = document.createElement("div");
         label.textContent = profile.role === "admin" ? "Admin access" : statusLabel(status);
         td.appendChild(label);
-        if (profile.user_id !== session.user.id && profile.role !== "admin") {
+        var sectionMatchesRole = (typesBySection[section.id] || []).indexOf(profile.assigned_role) !== -1;
+        if (profile.user_id !== session.user.id && profile.role !== "admin" && sectionMatchesRole) {
           var actions = document.createElement("div");
           actions.className = "admin-actions";
           var buttons = [];
@@ -1141,6 +1148,126 @@
     });
     table.appendChild(tbody);
     membersEl.appendChild(table);
+
+    var helpersEl = document.getElementById("admin-helpers");
+    if (helpersEl) {
+      helpersEl.replaceChildren();
+      var helperMap = {};
+      (helpers.data || []).forEach(function (row) {
+        if (!helperMap[row.client_id]) helperMap[row.client_id] = [];
+        helperMap[row.client_id].push(row.helper_id);
+      });
+      var helperChoices = (profiles.data || []).filter(function (profile) {
+        return profile.role === "admin" || (profile.assigned_role && profile.assigned_role !== "client" && profile.assigned_role !== "family_member");
+      });
+      var clients = (profiles.data || []).filter(function (profile) {
+        return profile.assigned_role === "client" || profile.assigned_role === "family_member";
+      });
+      if (!clients.length) {
+        var noClients = document.createElement("p");
+        noClients.textContent = "There are no clients or family members yet.";
+        helpersEl.appendChild(noClients);
+      }
+      clients.forEach(function (client) {
+        var card = document.createElement("article");
+        card.className = "admin-card";
+        var title = document.createElement("p");
+        title.textContent = (client.full_name || client.email) + " · " + roleLabel(roleRows, client.assigned_role);
+        card.appendChild(title);
+        var box = document.createElement("fieldset");
+        box.className = "type-picks";
+        var legend = document.createElement("legend");
+        legend.textContent = "Assigned helpers";
+        box.appendChild(legend);
+        helperChoices.forEach(function (helper) {
+          if (helper.user_id === client.user_id) return;
+          var label = document.createElement("label");
+          var input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = helper.user_id;
+          input.checked = (helperMap[client.user_id] || []).indexOf(helper.user_id) !== -1;
+          label.appendChild(input);
+          label.appendChild(document.createTextNode(" " + (helper.full_name || helper.email) + " · " + (helper.role === "admin" ? "Admin" : roleLabel(roleRows, helper.assigned_role))));
+          box.appendChild(label);
+        });
+        var saveHelpers = document.createElement("button");
+        saveHelpers.type = "button";
+        saveHelpers.className = "button";
+        saveHelpers.textContent = "Save helpers";
+        saveHelpers.addEventListener("click", async function () {
+          var chosen = Array.prototype.map.call(box.querySelectorAll("input:checked"), function (el) { return el.value; });
+          var current = helperMap[client.user_id] || [];
+          var toAdd = chosen.filter(function (id) { return current.indexOf(id) === -1; });
+          var toRemove = current.filter(function (id) { return chosen.indexOf(id) === -1; });
+          for (var i = 0; i < toAdd.length; i += 1) {
+            var added = await supabase.from("member_helpers").insert({
+              client_id: client.user_id,
+              helper_id: toAdd[i],
+              assigned_by: session.user.id
+            });
+            if (added.error) {
+              showMessage(statusEl, friendlyError(added.error), "error");
+              return;
+            }
+          }
+          for (var j = 0; j < toRemove.length; j += 1) {
+            var removed = await supabase.from("member_helpers").delete().eq("client_id", client.user_id).eq("helper_id", toRemove[j]);
+            if (removed.error) {
+              showMessage(statusEl, friendlyError(removed.error), "error");
+              return;
+            }
+          }
+          showMessage(statusEl, "Helpers saved.", "ok");
+          await renderAdmin(session);
+        });
+        card.appendChild(box);
+        card.appendChild(saveHelpers);
+        helpersEl.appendChild(card);
+      });
+    }
+
+    var auditEl = document.getElementById("admin-audit");
+    if (auditEl) {
+      auditEl.replaceChildren();
+      var auditRows = audit.data || [];
+      if (!auditRows.length) {
+        var noAudit = document.createElement("p");
+        noAudit.textContent = "No admin history has been recorded yet.";
+        auditEl.appendChild(noAudit);
+      } else {
+        var auditTable = document.createElement("table");
+        auditTable.className = "admin-table";
+        var auditHead = document.createElement("thead");
+        var auditHeadRow = document.createElement("tr");
+        ["When", "Action", "Person", "Details"].forEach(function (label) {
+          var th = document.createElement("th");
+          th.textContent = label;
+          auditHeadRow.appendChild(th);
+        });
+        auditHead.appendChild(auditHeadRow);
+        auditTable.appendChild(auditHead);
+        var auditBody = document.createElement("tbody");
+        auditRows.forEach(function (row) {
+          var tr = document.createElement("tr");
+          var whenTd = document.createElement("td");
+          whenTd.textContent = row.occurred_at ? new Date(row.occurred_at).toLocaleString() : "";
+          var actionTd = document.createElement("td");
+          actionTd.textContent = String(row.action || "").replace(/_/g, " ");
+          var personTd = document.createElement("td");
+          var target = (profiles.data || []).find(function (item) { return item.user_id === row.target_user_id; });
+          personTd.textContent = target ? (target.full_name || target.email) : (row.target_user_id ? "Member" : "—");
+          var detailsTd = document.createElement("td");
+          detailsTd.textContent = row.details ? JSON.stringify(row.details) : "";
+          tr.appendChild(whenTd);
+          tr.appendChild(actionTd);
+          tr.appendChild(personTd);
+          tr.appendChild(detailsTd);
+          auditBody.appendChild(tr);
+        });
+        auditTable.appendChild(auditBody);
+        auditEl.appendChild(auditTable);
+      }
+    }
 
     sectionsEl.replaceChildren();
     (sections.data || []).forEach(function (section) {
