@@ -693,6 +693,9 @@
     await loadProfileCard(session, profileInfo);
     await loadSectionHome(session, profileInfo);
     await loadMessenger(session, profileInfo);
+    if (window.F2CTrivia && window.F2CTrivia.mount) {
+      await window.F2CTrivia.mount(session, profileInfo);
+    }
   }
 
   var PHOTO_BUCKET = "member-photos";
