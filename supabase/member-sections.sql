@@ -50,6 +50,18 @@ alter table public.member_profiles add column if not exists involvement text;
 alter table public.member_profiles add column if not exists assigned_role text;
 alter table public.member_profiles add column if not exists profile_complete boolean not null default false;
 alter table public.member_profiles add column if not exists messaging_enabled boolean not null default false;
+alter table public.member_profiles add column if not exists about_me text;
+alter table public.member_profiles add column if not exists photo_path text;
+
+alter table public.member_profiles drop constraint if exists member_profiles_about_me_length;
+alter table public.member_profiles
+  add constraint member_profiles_about_me_length
+  check (about_me is null or char_length(about_me) <= 280);
+
+alter table public.member_profiles drop constraint if exists member_profiles_photo_path_check;
+alter table public.member_profiles
+  add constraint member_profiles_photo_path_check
+  check (photo_path is null or photo_path = user_id::text || '/avatar.jpg');
 
 alter table public.member_profiles drop constraint if exists member_profiles_assigned_role_fkey;
 alter table public.member_profiles
@@ -104,7 +116,9 @@ values
   ('counselor', 'Counselor', 3, 6),
   ('staff', 'Staff', 3, 7),
   ('volunteer', 'Volunteer', 3, 8),
-  ('client', 'Client', 4, 9)
+  ('mentor', 'Mentor', 3, 9),
+  ('client', 'Client', 4, 10),
+  ('family_member', 'Family member', 4, 11)
 on conflict (id) do update
   set label = excluded.label,
       level = excluded.level,
@@ -250,10 +264,10 @@ select s.id,
       'Private notes for managers will appear here.'
     when 'level-3-care-team' then
       'Placeholder section: Level 3 Care Team.' || chr(10) || chr(10) ||
-      'Private notes for case managers, peer support, counselors, staff, and volunteers will appear here.'
+      'Private notes for case managers, peer support, counselors, staff, volunteers, and mentors will appear here.'
     when 'level-4-clients' then
       'Placeholder section: Level 4 Clients.' || chr(10) || chr(10) ||
-      'Private notes for clients will appear here.'
+      'Private notes for clients and family members will appear here.'
     else ''
   end
 from public.member_sections s
@@ -282,7 +296,9 @@ join (
     ('level-3-care-team', 'counselor'),
     ('level-3-care-team', 'staff'),
     ('level-3-care-team', 'volunteer'),
-    ('level-4-clients', 'client')
+    ('level-3-care-team', 'mentor'),
+    ('level-4-clients', 'client'),
+    ('level-4-clients', 'family_member')
 ) as r(slug, role_id) on r.slug = s.slug
 on conflict do nothing;
 
@@ -437,6 +453,78 @@ create policy "Admins can update member profiles"
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
 
+drop policy if exists "Members can update their about text and photo" on public.member_profiles;
+create policy "Members can update their about text and photo"
+  on public.member_profiles
+  for update
+  to authenticated
+  using (
+    user_id = (select auth.uid())
+    and profile_complete = true
+  )
+  with check (
+    user_id = (select auth.uid())
+    and profile_complete = true
+  );
+
+create or replace function private.protect_member_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- SQL Editor runs with no signed-in user. Browser requests always have auth.uid().
+  if (select auth.uid()) is null then
+    return new;
+  end if;
+
+  if new.about_me is not null and char_length(new.about_me) > 280 then
+    raise exception 'About me is too long';
+  end if;
+
+  if new.photo_path is not null
+     and new.photo_path <> new.user_id::text || '/avatar.jpg' then
+    raise exception 'Profile photo path is not allowed';
+  end if;
+
+  if (select private.is_admin()) then
+    return new;
+  end if;
+
+  if new.user_id is distinct from old.user_id
+     or new.email is distinct from old.email
+     or new.role is distinct from old.role
+     or new.assigned_role is distinct from old.assigned_role
+     or new.messaging_enabled is distinct from old.messaging_enabled
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Members cannot change this profile field';
+  end if;
+
+  if old.profile_complete
+     and (
+       new.full_name is distinct from old.full_name
+       or new.phone is distinct from old.phone
+       or new.city_state is distinct from old.city_state
+       or new.organization_name is distinct from old.organization_name
+       or new.involvement is distinct from old.involvement
+       or new.profile_complete is distinct from old.profile_complete
+     ) then
+    raise exception 'Members cannot change this profile field';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.protect_member_profile() from public, anon, authenticated;
+
+drop trigger if exists on_member_profile_protect on public.member_profiles;
+create trigger on_member_profile_protect
+  before update on public.member_profiles
+  for each row
+  execute function private.protect_member_profile();
+
 drop policy if exists "Members can read their own access rows" on public.section_access;
 create policy "Members can read their own access rows"
   on public.section_access
@@ -508,8 +596,13 @@ create table if not exists public.member_directory (
   full_name text not null default '',
   role_label text not null default '',
   is_admin boolean not null default false,
-  messaging_enabled boolean not null default false
+  messaging_enabled boolean not null default false,
+  about_me text,
+  photo_path text
 );
+
+alter table public.member_directory add column if not exists about_me text;
+alter table public.member_directory add column if not exists photo_path text;
 
 create table if not exists public.message_threads (
   id uuid primary key default gen_random_uuid(),
@@ -602,19 +695,25 @@ begin
     v_label := 'Admin';
   end if;
 
-  insert into public.member_directory (user_id, full_name, role_label, is_admin, messaging_enabled)
+  insert into public.member_directory (
+    user_id, full_name, role_label, is_admin, messaging_enabled, about_me, photo_path
+  )
   values (
     new.user_id,
     coalesce(nullif(new.full_name, ''), 'Member'),
     coalesce(v_label, ''),
     new.role = 'admin',
-    new.messaging_enabled
+    new.messaging_enabled,
+    new.about_me,
+    new.photo_path
   )
   on conflict (user_id) do update
     set full_name = excluded.full_name,
         role_label = excluded.role_label,
         is_admin = excluded.is_admin,
-        messaging_enabled = excluded.messaging_enabled;
+        messaging_enabled = excluded.messaging_enabled,
+        about_me = excluded.about_me,
+        photo_path = excluded.photo_path;
   return new;
 end;
 $$;
@@ -631,7 +730,9 @@ create trigger on_member_directory_sync
   for each row
   execute function private.sync_member_directory();
 
-insert into public.member_directory (user_id, full_name, role_label, is_admin, messaging_enabled)
+insert into public.member_directory (
+  user_id, full_name, role_label, is_admin, messaging_enabled, about_me, photo_path
+)
 select
   p.user_id,
   coalesce(nullif(p.full_name, ''), 'Member'),
@@ -641,14 +742,18 @@ select
     else ''
   end,
   p.role = 'admin',
-  p.messaging_enabled
+  p.messaging_enabled,
+  p.about_me,
+  p.photo_path
 from public.member_profiles p
 left join public.member_roles r on r.id = p.assigned_role
 on conflict (user_id) do update
   set full_name = excluded.full_name,
       role_label = excluded.role_label,
       is_admin = excluded.is_admin,
-      messaging_enabled = excluded.messaging_enabled;
+      messaging_enabled = excluded.messaging_enabled,
+      about_me = excluded.about_me,
+      photo_path = excluded.photo_path;
 
 drop policy if exists "Approved members can read the safe contact list" on public.member_directory;
 create policy "Approved members can read the safe contact list"
@@ -659,6 +764,10 @@ create policy "Approved members can read the safe contact list"
     (select private.can_use_messenger((select auth.uid())))
     and (role_label <> '' or is_admin)
     and user_id <> (select auth.uid())
+    and (
+      (select private.is_admin())
+      or (select private.can_use_messenger(user_id))
+    )
   );
 
 drop policy if exists "Participants can read their threads" on public.message_threads;
@@ -729,4 +838,98 @@ create policy "Members can update their read markers"
   with check (
     user_id = (select auth.uid())
     and (select private.is_thread_member(thread_id))
+  );
+
+-- Private profile photos. The bucket is not public. Signed URLs are required to view a photo.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'member-photos',
+  'member-photos',
+  false,
+  524288,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+create or replace function private.photo_owner_id(p_name text)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_folder text;
+begin
+  v_folder := (storage.foldername(p_name))[1];
+  if v_folder is null or p_name <> v_folder || '/avatar.jpg' then
+    return null;
+  end if;
+  return v_folder::uuid;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+revoke all on function private.photo_owner_id(text) from public, anon;
+grant execute on function private.photo_owner_id(text) to authenticated;
+
+drop policy if exists "Members can read allowed profile photos" on storage.objects;
+create policy "Members can read allowed profile photos"
+  on storage.objects
+  for select
+  to authenticated
+  using (
+    bucket_id = 'member-photos'
+    and (
+      (select private.photo_owner_id(name)) = (select auth.uid())
+      or (select private.is_admin())
+      or (
+        (select private.can_use_messenger((select auth.uid())))
+        and (select private.can_use_messenger((select private.photo_owner_id(name))))
+      )
+    )
+  );
+
+drop policy if exists "Members can upload their own profile photo" on storage.objects;
+create policy "Members can upload their own profile photo"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'member-photos'
+    and name = (select auth.uid())::text || '/avatar.jpg'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Members can replace their own profile photo" on storage.objects;
+create policy "Members can replace their own profile photo"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'member-photos'
+    and name = (select auth.uid())::text || '/avatar.jpg'
+  )
+  with check (
+    bucket_id = 'member-photos'
+    and name = (select auth.uid())::text || '/avatar.jpg'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Owners and admins can delete a profile photo" on storage.objects;
+create policy "Owners and admins can delete a profile photo"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'member-photos'
+    and (
+      name = (select auth.uid())::text || '/avatar.jpg'
+      or (select private.is_admin())
+    )
   );

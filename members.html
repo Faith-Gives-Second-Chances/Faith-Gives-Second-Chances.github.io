@@ -37,6 +37,25 @@
 <p class="kicker">Signed in as <span id="members-email"></span></p>
 <h2>Members home</h2>
 <p>You can see the private sections for your assigned role. Request access if needed. An admin still has to approve each section before its notes appear.</p>
+<section id="profile-card" class="profile-card">
+<h3>Your profile</h3>
+<img id="profile-photo" class="profile-photo" alt="Your profile photo" hidden>
+<p id="profile-photo-empty" class="muted">No photo yet.</p>
+<p><strong id="profile-card-name"></strong></p>
+<p id="profile-card-role" class="muted"></p>
+<p id="profile-card-about"></p>
+<form id="profile-card-form" class="auth-form auth-form-wide">
+<label for="about_me">About me</label>
+<textarea id="about_me" name="about_me" rows="3" maxlength="280"></textarea>
+<p class="muted">Optional. Up to 280 characters. Please do not include medical, legal, or other sensitive personal details.</p>
+<label for="profile_photo">Profile photo</label>
+<input id="profile_photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+<p class="muted">Optional. JPEG, PNG, or WebP. The photo is resized in your browser before it is saved, which removes location details.</p>
+<button class="button" type="submit">Save profile card</button>
+<button class="button" type="button" id="profile-photo-remove">Remove photo</button>
+</form>
+<p id="profile-card-status" class="form-message" hidden></p>
+</section>
 <p id="members-home-status" class="form-message" hidden></p>
 <div id="section-list" class="section-list"></div>
 <section id="messenger" class="messenger" hidden>
@@ -47,6 +66,12 @@
 <div id="messenger-contacts" class="messenger-contacts"></div>
 <div class="messenger-thread">
 <p id="messenger-with" class="muted">Choose a member to read or send a message.</p>
+<div id="messenger-profile" class="profile-card messenger-profile" hidden>
+<img id="messenger-profile-photo" class="profile-photo" alt="" hidden>
+<p><strong id="messenger-profile-name"></strong></p>
+<p id="messenger-profile-role" class="muted"></p>
+<p id="messenger-profile-about"></p>
+</div>
 <div id="messenger-messages" class="messenger-messages"></div>
 <form id="messenger-form" class="auth-form" hidden>
 <label for="messenger-body">Message</label>

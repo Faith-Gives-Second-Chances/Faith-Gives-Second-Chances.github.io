@@ -164,13 +164,13 @@
     if (!supabase || !session || !session.user) return { missing: false, profile: null };
     var result = await supabase
       .from("member_profiles")
-      .select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled")
+      .select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled, about_me, photo_path")
       .eq("user_id", session.user.id)
       .maybeSingle();
     if (result.error && missingRelation(result.error)) {
       return { missing: true, profile: null };
     }
-    if (result.error && /column|profile_complete|assigned_role|involvement/i.test(result.error.message || "")) {
+    if (result.error && /column|profile_complete|assigned_role|involvement|about_me|photo_path/i.test(result.error.message || "")) {
       return { missing: true, profile: null };
     }
     return { missing: false, profile: result.data || null, error: result.error || null };
@@ -439,7 +439,7 @@
 
     var contacts = await supabase
       .from("member_directory")
-      .select("user_id, full_name, role_label, is_admin, messaging_enabled")
+      .select("user_id, full_name, role_label, is_admin, messaging_enabled, about_me, photo_path")
       .order("full_name");
     var threads = await supabase
       .from("message_threads")
@@ -576,6 +576,7 @@
     activeThread = { id: thread.id, contact: contact };
     if (withEl) withEl.textContent = "Conversation with " + (contact.full_name || "Member") + " · " + (contact.role_label || "Member");
     if (form) form.hidden = false;
+    await showMessengerProfile(contact);
 
     var messages = await supabase
       .from("messages")
@@ -596,6 +597,20 @@
       user_id: session.user.id,
       last_read_at: new Date().toISOString()
     });
+  }
+
+  async function showMessengerProfile(contact) {
+    var box = document.getElementById("messenger-profile");
+    if (!box || !contact) return;
+    var nameEl = document.getElementById("messenger-profile-name");
+    var roleEl = document.getElementById("messenger-profile-role");
+    var aboutEl = document.getElementById("messenger-profile-about");
+    var photoEl = document.getElementById("messenger-profile-photo");
+    if (nameEl) nameEl.textContent = contact.full_name || "Member";
+    if (roleEl) roleEl.textContent = contact.role_label || "Member";
+    if (aboutEl) aboutEl.textContent = contact.about_me || "";
+    await showSignedPhoto(photoEl, contact.photo_path, (contact.full_name || "Member") + " profile photo");
+    box.hidden = false;
   }
 
   async function guardMembersPage() {
@@ -638,8 +653,161 @@
     if (content) content.hidden = false;
     var emailEl = document.getElementById("members-email");
     if (emailEl && session.user.email) emailEl.textContent = session.user.email;
+    await loadProfileCard(session, profileInfo);
     await loadSectionHome(session, profileInfo);
     await loadMessenger(session, profileInfo);
+  }
+
+  var PHOTO_BUCKET = "member-photos";
+  var PHOTO_MAX_BYTES = 524288;
+  var ABOUT_LIMIT = 280;
+
+  function photoObjectPath(userId) {
+    return userId + "/avatar.jpg";
+  }
+
+  async function signedPhotoUrl(path) {
+    var supabase = getClient();
+    if (!path || !supabase || !supabase.storage) return "";
+    var result = await supabase.storage.from(PHOTO_BUCKET).createSignedUrl(path, 120);
+    if (result.error || !result.data || !result.data.signedUrl) return "";
+    return result.data.signedUrl;
+  }
+
+  async function showSignedPhoto(img, path, alt) {
+    if (!img) return;
+    var url = await signedPhotoUrl(path);
+    if (!url) {
+      img.hidden = true;
+      img.removeAttribute("src");
+      return;
+    }
+    img.alt = alt || "Profile photo";
+    img.src = url;
+    img.hidden = false;
+  }
+
+  async function reencodeProfilePhoto(file) {
+    var type = (file && file.type) || "";
+    if (!/^image\/(jpeg|png|webp)$/i.test(type)) {
+      throw new Error("Please choose a JPEG, PNG, or WebP photo.");
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      throw new Error("Please choose a smaller photo.");
+    }
+    var bitmap = await createImageBitmap(file);
+    var maxSide = 800;
+    var scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    var context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    var quality = 0.86;
+    var blob = null;
+    while (quality >= 0.5) {
+      blob = await new Promise(function (resolve) {
+        canvas.toBlob(resolve, "image/jpeg", quality);
+      });
+      if (blob && blob.size <= PHOTO_MAX_BYTES) break;
+      quality -= 0.12;
+    }
+    if (!blob || blob.size > PHOTO_MAX_BYTES) {
+      throw new Error("Please choose a smaller photo. The saved photo must be under 512 KB.");
+    }
+    return blob;
+  }
+
+  async function roleTextForProfile(profile) {
+    if (!profile) return "";
+    if (profile.role === "admin" && !profile.assigned_role) return "Admin";
+    var roles = await getClient().from("member_roles").select("id, label, level");
+    return roleLabel(roles.data || [], profile.assigned_role);
+  }
+
+  async function loadProfileCard(session, profileInfo) {
+    var card = document.getElementById("profile-card");
+    if (!card || !profileInfo.profile) return;
+    var profile = profileInfo.profile;
+    var nameEl = document.getElementById("profile-card-name");
+    var roleEl = document.getElementById("profile-card-role");
+    var aboutEl = document.getElementById("profile-card-about");
+    var aboutInput = document.getElementById("about_me");
+    var emptyEl = document.getElementById("profile-photo-empty");
+    var photoEl = document.getElementById("profile-photo");
+    if (nameEl) nameEl.textContent = profile.full_name || "Member";
+    if (roleEl) roleEl.textContent = await roleTextForProfile(profile);
+    if (aboutEl) aboutEl.textContent = profile.about_me || "";
+    if (aboutInput && document.activeElement !== aboutInput) aboutInput.value = profile.about_me || "";
+    await showSignedPhoto(photoEl, profile.photo_path, "Your profile photo");
+    if (emptyEl) emptyEl.hidden = !!(photoEl && !photoEl.hidden);
+
+    var form = document.getElementById("profile-card-form");
+    var statusEl = document.getElementById("profile-card-status");
+    var removeButton = document.getElementById("profile-photo-remove");
+    if (removeButton) removeButton.hidden = !profile.photo_path;
+    if (!form || form.dataset.bound) return;
+    form.dataset.bound = "1";
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var about = (form.about_me.value || "").trim();
+      if (about.length > ABOUT_LIMIT) {
+        showMessage(statusEl, "Please keep About me to 280 characters.", "error");
+        return;
+      }
+      setBusy(form, true);
+      try {
+        var file = form.photo.files && form.photo.files[0];
+        var photoPath = profileInfo.profile.photo_path || null;
+        if (file) {
+          var blob = await reencodeProfilePhoto(file);
+          var path = photoObjectPath(session.user.id);
+          var uploaded = await getClient().storage.from(PHOTO_BUCKET).upload(path, blob, {
+            upsert: true,
+            contentType: "image/jpeg",
+            cacheControl: "60"
+          });
+          if (uploaded.error) throw uploaded.error;
+          photoPath = path;
+        }
+        var saved = await getClient()
+          .from("member_profiles")
+          .update({ about_me: about || null, photo_path: photoPath })
+          .eq("user_id", session.user.id);
+        if (saved.error) throw saved.error;
+        profileInfo.profile.about_me = about || null;
+        profileInfo.profile.photo_path = photoPath;
+        form.photo.value = "";
+        showMessage(statusEl, "Profile card saved.", "ok");
+        await loadProfileCard(session, profileInfo);
+      } catch (error) {
+        showMessage(statusEl, friendlyError(error), "error");
+      }
+      setBusy(form, false);
+    });
+    if (removeButton) {
+      removeButton.addEventListener("click", async function () {
+        var path = profileInfo.profile.photo_path;
+        if (!path) return;
+        var removed = await getClient().storage.from(PHOTO_BUCKET).remove([path]);
+        if (removed.error) {
+          showMessage(statusEl, friendlyError(removed.error), "error");
+          return;
+        }
+        var cleared = await getClient()
+          .from("member_profiles")
+          .update({ photo_path: null })
+          .eq("user_id", session.user.id);
+        if (cleared.error) {
+          showMessage(statusEl, friendlyError(cleared.error), "error");
+          return;
+        }
+        profileInfo.profile.photo_path = null;
+        showMessage(statusEl, "Photo removed.", "ok");
+        await loadProfileCard(session, profileInfo);
+      });
+    }
   }
 
   function bindProfileForm(session) {
@@ -719,7 +887,7 @@
     var sectionsEl = document.getElementById("admin-sections");
     var supabase = getClient();
 
-    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled").order("email");
+    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled, about_me, photo_path").order("email");
     var sections = await supabase.from("member_sections").select("id, slug, title, sort_order").order("sort_order");
     var access = await supabase.from("section_access").select("user_id, section_id, status");
     var content = await supabase.from("member_section_content").select("section_id, body");
@@ -842,6 +1010,37 @@
         profile.involvement
       ].filter(Boolean).join(" · ");
       emailTd.appendChild(details);
+      if (profile.about_me) {
+        var about = document.createElement("p");
+        about.className = "muted";
+        about.textContent = "About me: " + profile.about_me;
+        emailTd.appendChild(about);
+      }
+      if (profile.photo_path) {
+        var photo = document.createElement("img");
+        photo.className = "admin-photo";
+        photo.alt = (profile.full_name || "Member") + " profile photo";
+        emailTd.appendChild(photo);
+        showSignedPhoto(photo, profile.photo_path, photo.alt);
+        var removePhoto = document.createElement("button");
+        removePhoto.type = "button";
+        removePhoto.className = "button";
+        removePhoto.textContent = "Remove photo";
+        removePhoto.addEventListener("click", async function () {
+          var removed = await supabase.storage.from("member-photos").remove([profile.photo_path]);
+          if (removed.error) {
+            showMessage(statusEl, friendlyError(removed.error), "error");
+            return;
+          }
+          var cleared = await supabase
+            .from("member_profiles")
+            .update({ photo_path: null })
+            .eq("user_id", profile.user_id);
+          if (cleared.error) showMessage(statusEl, friendlyError(cleared.error), "error");
+          else await renderAdmin(session);
+        });
+        emailTd.appendChild(removePhoto);
+      }
       if (profile.user_id !== session.user.id && profile.role !== "admin") {
         var typeSelect = document.createElement("select");
         var blank = document.createElement("option");
