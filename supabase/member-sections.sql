@@ -49,6 +49,7 @@ alter table public.member_profiles add column if not exists organization_name te
 alter table public.member_profiles add column if not exists involvement text;
 alter table public.member_profiles add column if not exists assigned_role text;
 alter table public.member_profiles add column if not exists profile_complete boolean not null default false;
+alter table public.member_profiles add column if not exists messaging_enabled boolean not null default false;
 
 alter table public.member_profiles drop constraint if exists member_profiles_assigned_role_fkey;
 alter table public.member_profiles
@@ -425,6 +426,7 @@ create policy "Members can complete their profile once"
     and role = 'member'
     and profile_complete = true
     and assigned_role is null
+    and messaging_enabled = false
   );
 
 drop policy if exists "Admins can update member profiles" on public.member_profiles;
@@ -494,4 +496,274 @@ create policy "Admins can approve deny or revoke others"
   with check (
     (select private.is_admin())
     and user_id <> (select auth.uid())
+  );
+
+-- Private one-to-one messenger. Contact cards never include email or phone.
+create table if not exists public.messenger_settings (
+  id integer primary key default 1,
+  enabled boolean not null default true,
+  constraint messenger_settings_one_row check (id = 1)
+);
+
+insert into public.messenger_settings (id, enabled)
+values (1, true)
+on conflict (id) do nothing;
+
+create table if not exists public.member_directory (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null default '',
+  role_label text not null default '',
+  is_admin boolean not null default false,
+  messaging_enabled boolean not null default false
+);
+
+create table if not exists public.message_threads (
+  id uuid primary key default gen_random_uuid(),
+  member_a uuid not null references auth.users(id) on delete cascade,
+  member_b uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint message_threads_ordered check (member_a < member_b),
+  constraint message_threads_pair unique (member_a, member_b)
+);
+
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id uuid not null references public.message_threads(id) on delete cascade,
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  body text not null,
+  created_at timestamptz not null default now(),
+  constraint messages_body_length check (char_length(body) between 1 and 1000)
+);
+
+create table if not exists public.message_reads (
+  thread_id uuid not null references public.message_threads(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  last_read_at timestamptz not null default now(),
+  primary key (thread_id, user_id)
+);
+
+alter table public.messenger_settings enable row level security;
+alter table public.member_directory enable row level security;
+alter table public.message_threads enable row level security;
+alter table public.messages enable row level security;
+alter table public.message_reads enable row level security;
+
+revoke all on table public.messenger_settings from anon, authenticated, public;
+revoke all on table public.member_directory from anon, authenticated, public;
+revoke all on table public.message_threads from anon, authenticated, public;
+revoke all on table public.messages from anon, authenticated, public;
+revoke all on table public.message_reads from anon, authenticated, public;
+
+grant select, update on table public.messenger_settings to authenticated;
+grant select on table public.member_directory to authenticated;
+grant select, insert on table public.message_threads to authenticated;
+grant select, insert on table public.messages to authenticated;
+grant select, insert, update on table public.message_reads to authenticated;
+
+create or replace function private.messenger_master_on()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select enabled from public.messenger_settings where id = 1), false);
+$$;
+
+create or replace function private.can_use_messenger(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.member_profiles p
+    where p.user_id = p_user_id
+      and (
+        p.role = 'admin'
+        or (
+          (select private.messenger_master_on())
+          and p.assigned_role is not null
+          and p.messaging_enabled = true
+        )
+      )
+  );
+$$;
+
+create or replace function private.is_thread_member(p_thread_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.message_threads t
+    where t.id = p_thread_id
+      and (select auth.uid()) in (t.member_a, t.member_b)
+  );
+$$;
+
+create or replace function private.sync_member_directory()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_label text := '';
+begin
+  if new.assigned_role is not null then
+    select label into v_label from public.member_roles where id = new.assigned_role;
+  elsif new.role = 'admin' then
+    v_label := 'Admin';
+  end if;
+
+  insert into public.member_directory (user_id, full_name, role_label, is_admin, messaging_enabled)
+  values (
+    new.user_id,
+    coalesce(nullif(new.full_name, ''), 'Member'),
+    coalesce(v_label, ''),
+    new.role = 'admin',
+    new.messaging_enabled
+  )
+  on conflict (user_id) do update
+    set full_name = excluded.full_name,
+        role_label = excluded.role_label,
+        is_admin = excluded.is_admin,
+        messaging_enabled = excluded.messaging_enabled;
+  return new;
+end;
+$$;
+
+revoke all on function private.messenger_master_on() from public, anon;
+revoke all on function private.can_use_messenger(uuid) from public, anon;
+revoke all on function private.is_thread_member(uuid) from public, anon;
+revoke all on function private.sync_member_directory() from public, anon, authenticated;
+grant execute on function private.messenger_master_on() to authenticated;
+grant execute on function private.can_use_messenger(uuid) to authenticated;
+grant execute on function private.is_thread_member(uuid) to authenticated;
+
+drop trigger if exists on_member_directory_sync on public.member_profiles;
+create trigger on_member_directory_sync
+  after insert or update on public.member_profiles
+  for each row
+  execute function private.sync_member_directory();
+
+insert into public.member_directory (user_id, full_name, role_label, is_admin, messaging_enabled)
+select
+  p.user_id,
+  coalesce(nullif(p.full_name, ''), 'Member'),
+  case
+    when p.assigned_role is not null then coalesce(r.label, '')
+    when p.role = 'admin' then 'Admin'
+    else ''
+  end,
+  p.role = 'admin',
+  p.messaging_enabled
+from public.member_profiles p
+left join public.member_roles r on r.id = p.assigned_role
+on conflict (user_id) do update
+  set full_name = excluded.full_name,
+      role_label = excluded.role_label,
+      is_admin = excluded.is_admin,
+      messaging_enabled = excluded.messaging_enabled;
+
+drop policy if exists "Signed-in members can read messenger settings" on public.messenger_settings;
+create policy "Signed-in members can read messenger settings"
+  on public.messenger_settings
+  for select
+  to authenticated
+  using (true);
+
+drop policy if exists "Admins can change the master messenger switch" on public.messenger_settings;
+create policy "Admins can change the master messenger switch"
+  on public.messenger_settings
+  for update
+  to authenticated
+  using ((select private.is_admin()))
+  with check ((select private.is_admin()) and id = 1);
+
+drop policy if exists "Approved members can read the safe contact list" on public.member_directory;
+create policy "Approved members can read the safe contact list"
+  on public.member_directory
+  for select
+  to authenticated
+  using (
+    (select private.can_use_messenger((select auth.uid())))
+    and (role_label <> '' or is_admin)
+    and user_id <> (select auth.uid())
+  );
+
+drop policy if exists "Participants can read their threads" on public.message_threads;
+create policy "Participants can read their threads"
+  on public.message_threads
+  for select
+  to authenticated
+  using (
+    (select auth.uid()) in (member_a, member_b)
+    and (select private.can_use_messenger((select auth.uid())))
+  );
+
+drop policy if exists "Approved members can start a thread" on public.message_threads;
+create policy "Approved members can start a thread"
+  on public.message_threads
+  for insert
+  to authenticated
+  with check (
+    (select auth.uid()) in (member_a, member_b)
+    and (select private.can_use_messenger(member_a))
+    and (select private.can_use_messenger(member_b))
+  );
+
+drop policy if exists "Participants can read thread messages" on public.messages;
+create policy "Participants can read thread messages"
+  on public.messages
+  for select
+  to authenticated
+  using (
+    (select private.is_thread_member(thread_id))
+    and (select private.can_use_messenger((select auth.uid())))
+  );
+
+drop policy if exists "Participants can send thread messages" on public.messages;
+create policy "Participants can send thread messages"
+  on public.messages
+  for insert
+  to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and (select private.is_thread_member(thread_id))
+    and (select private.can_use_messenger((select auth.uid())))
+  );
+
+drop policy if exists "Members can read their own read markers" on public.message_reads;
+create policy "Members can read their own read markers"
+  on public.message_reads
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "Members can mark their threads read" on public.message_reads;
+create policy "Members can mark their threads read"
+  on public.message_reads
+  for insert
+  to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and (select private.is_thread_member(thread_id))
+  );
+
+drop policy if exists "Members can update their read markers" on public.message_reads;
+create policy "Members can update their read markers"
+  on public.message_reads
+  for update
+  to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and (select private.is_thread_member(thread_id))
   );

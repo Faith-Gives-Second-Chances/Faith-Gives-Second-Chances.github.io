@@ -164,7 +164,7 @@
     if (!supabase || !session || !session.user) return { missing: false, profile: null };
     var result = await supabase
       .from("member_profiles")
-      .select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete")
+      .select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled")
       .eq("user_id", session.user.id)
       .maybeSingle();
     if (result.error && missingRelation(result.error)) {
@@ -301,6 +301,25 @@
       .from("member_section_content")
       .select("section_id, body");
 
+    var sectionRolesResult = await supabase
+      .from("member_section_roles")
+      .select("section_id, role_id");
+    var rolesResult = await supabase
+      .from("member_roles")
+      .select("id, label, level");
+    var roleLevel = {};
+    (rolesResult.data || []).forEach(function (role) {
+      roleLevel[role.id] = role.level;
+    });
+    var sectionLevel = {};
+    (sectionRolesResult.data || []).forEach(function (row) {
+      var level = roleLevel[row.role_id];
+      if (!level) return;
+      if (!sectionLevel[row.section_id] || level < sectionLevel[row.section_id]) {
+        sectionLevel[row.section_id] = level;
+      }
+    });
+
     var accessBySection = {};
     (accessResult.data || []).forEach(function (row) {
       accessBySection[row.section_id] = row.status;
@@ -312,8 +331,24 @@
 
     var isAdmin = !!(profileInfo.profile && profileInfo.profile.role === "admin");
     listEl.replaceChildren();
-
+    var grouped = {};
     (sectionsResult.data || []).forEach(function (section) {
+      var group = section.slug === "welcome" ? "Shared" : ("Level " + (sectionLevel[section.id] || "other"));
+      if (!grouped[group]) grouped[group] = [];
+      grouped[group].push(section);
+    });
+    ["Shared", "Level 1", "Level 2", "Level 3", "Level 4", "Level other"].forEach(function (groupName) {
+      if (!grouped[groupName] || !grouped[groupName].length) return;
+      var heading = document.createElement("h3");
+      heading.className = "level-heading";
+      heading.textContent = groupName === "Shared" ? "Shared" : groupName;
+      listEl.appendChild(heading);
+      grouped[groupName].forEach(function (section) {
+        renderSectionCard(section);
+      });
+    });
+
+    function renderSectionCard(section) {
       var status = isAdmin ? "approved" : (accessBySection[section.id] || "");
       var card = document.createElement("article");
       card.className = "section-card";
@@ -367,6 +402,214 @@
       }
 
       listEl.appendChild(card);
+    }
+  }
+
+  var MESSAGE_LIMIT = 1000;
+  var activeThread = null;
+
+  function canUseMessenger(profile, masterOn) {
+    if (!profile) return false;
+    if (profile.role === "admin") return true;
+    return !!(masterOn && profile.assigned_role && profile.messaging_enabled);
+  }
+
+  async function loadMessenger(session, profileInfo) {
+    var box = document.getElementById("messenger");
+    var statusEl = document.getElementById("messenger-status");
+    var contactsEl = document.getElementById("messenger-contacts");
+    if (!box || !contactsEl) return;
+
+    var supabase = getClient();
+    var settings = await supabase.from("messenger_settings").select("enabled").eq("id", 1).maybeSingle();
+    if (settings.error && missingRelation(settings.error)) {
+      box.hidden = true;
+      return;
+    }
+
+    var masterOn = !!(settings.data && settings.data.enabled);
+    if (!canUseMessenger(profileInfo.profile, masterOn)) {
+      box.hidden = false;
+      contactsEl.replaceChildren();
+      showMessage(
+        statusEl,
+        profileInfo.profile && profileInfo.profile.role === "admin"
+          ? ""
+          : "Messaging is off until an admin turns it on for you.",
+        "error"
+      );
+      if (!(profileInfo.profile && profileInfo.profile.role === "admin") && !masterOn) {
+        showMessage(statusEl, "Messaging is turned off for the whole ministry right now.", "error");
+      }
+      return;
+    }
+
+    box.hidden = false;
+    showMessage(statusEl, "");
+
+    var contacts = await supabase
+      .from("member_directory")
+      .select("user_id, full_name, role_label, is_admin, messaging_enabled")
+      .order("full_name");
+    var threads = await supabase
+      .from("message_threads")
+      .select("id, member_a, member_b");
+    var reads = await supabase
+      .from("message_reads")
+      .select("thread_id, last_read_at")
+      .eq("user_id", session.user.id);
+
+    if (contacts.error) {
+      showMessage(statusEl, "The contact list could not be loaded.", "error");
+      return;
+    }
+
+    var readMap = {};
+    (reads.data || []).forEach(function (row) {
+      readMap[row.thread_id] = row.last_read_at;
+    });
+
+    var unreadAny = false;
+    var threadByUser = {};
+    (threads.data || []).forEach(function (thread) {
+      var other = thread.member_a === session.user.id ? thread.member_b : thread.member_a;
+      threadByUser[other] = thread;
+    });
+
+    contactsEl.replaceChildren();
+    var visible = (contacts.data || []).filter(function (person) {
+      return person.is_admin || person.messaging_enabled || masterOn;
+    });
+    // Directory RLS already hides people the current member cannot message with,
+    // except this extra filter keeps the list to name and role only.
+    visible = (contacts.data || []).filter(function (person) {
+      return person.is_admin || (masterOn && person.messaging_enabled);
+    });
+
+    for (var i = 0; i < visible.length; i += 1) {
+      var person = visible[i];
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "messenger-contact";
+      var name = document.createElement("strong");
+      name.textContent = person.full_name || "Member";
+      var role = document.createElement("span");
+      role.className = "muted";
+      role.textContent = person.role_label || "Member";
+      button.appendChild(name);
+      button.appendChild(role);
+
+      var thread = threadByUser[person.user_id];
+      if (thread) {
+        var latest = await supabase
+          .from("messages")
+          .select("sender_id, created_at")
+          .eq("thread_id", thread.id)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        var last = latest.data && latest.data[0];
+        if (last && last.sender_id !== session.user.id) {
+          var lastRead = readMap[thread.id];
+          if (!lastRead || last.created_at > lastRead) {
+            unreadAny = true;
+            var unread = document.createElement("span");
+            unread.className = "status";
+            unread.textContent = "Unread";
+            button.appendChild(unread);
+          }
+        }
+      }
+
+      button.addEventListener("click", function (contact) {
+        return function () {
+          openConversation(session, contact);
+        };
+      }(person));
+      contactsEl.appendChild(button);
+    }
+
+    var unreadBadge = document.getElementById("messenger-unread");
+    if (unreadBadge) unreadBadge.hidden = !unreadAny;
+
+    var form = document.getElementById("messenger-form");
+    if (form && !form.dataset.bound) {
+      form.dataset.bound = "1";
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        if (!activeThread) return;
+        var body = form.body.value.trim();
+        if (!body) return;
+        if (body.length > MESSAGE_LIMIT) {
+          showMessage(statusEl, "Please keep the message to 1000 characters.", "error");
+          return;
+        }
+        var sent = await getClient().from("messages").insert({
+          thread_id: activeThread.id,
+          sender_id: session.user.id,
+          body: body
+        });
+        if (sent.error) {
+          showMessage(statusEl, friendlyError(sent.error), "error");
+          return;
+        }
+        form.body.value = "";
+        await openConversation(session, activeThread.contact);
+        await loadMessenger(session, profileInfo);
+      });
+    }
+  }
+
+  async function openConversation(session, contact) {
+    var supabase = getClient();
+    var statusEl = document.getElementById("messenger-status");
+    var withEl = document.getElementById("messenger-with");
+    var listEl = document.getElementById("messenger-messages");
+    var form = document.getElementById("messenger-form");
+    var pair = [session.user.id, contact.user_id].sort();
+
+    var existing = await supabase
+      .from("message_threads")
+      .select("id, member_a, member_b")
+      .eq("member_a", pair[0])
+      .eq("member_b", pair[1])
+      .maybeSingle();
+
+    var thread = existing.data;
+    if (!thread) {
+      var created = await supabase
+        .from("message_threads")
+        .insert({ member_a: pair[0], member_b: pair[1] })
+        .select("id, member_a, member_b")
+        .maybeSingle();
+      if (created.error) {
+        showMessage(statusEl, friendlyError(created.error), "error");
+        return;
+      }
+      thread = created.data;
+    }
+
+    activeThread = { id: thread.id, contact: contact };
+    if (withEl) withEl.textContent = "Conversation with " + (contact.full_name || "Member") + " · " + (contact.role_label || "Member");
+    if (form) form.hidden = false;
+
+    var messages = await supabase
+      .from("messages")
+      .select("sender_id, body, created_at")
+      .eq("thread_id", thread.id)
+      .order("created_at", { ascending: true });
+
+    listEl.replaceChildren();
+    (messages.data || []).forEach(function (message) {
+      var bubble = document.createElement("div");
+      bubble.className = "messenger-bubble" + (message.sender_id === session.user.id ? " mine" : "");
+      bubble.textContent = message.body;
+      listEl.appendChild(bubble);
+    });
+
+    await supabase.from("message_reads").upsert({
+      thread_id: thread.id,
+      user_id: session.user.id,
+      last_read_at: new Date().toISOString()
     });
   }
 
@@ -411,6 +654,7 @@
     var emailEl = document.getElementById("members-email");
     if (emailEl && session.user.email) emailEl.textContent = session.user.email;
     await loadSectionHome(session, profileInfo);
+    await loadMessenger(session, profileInfo);
   }
 
   function bindProfileForm(session) {
@@ -490,7 +734,7 @@
     var sectionsEl = document.getElementById("admin-sections");
     var supabase = getClient();
 
-    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete").order("email");
+    var profiles = await supabase.from("member_profiles").select("user_id, email, role, full_name, phone, city_state, organization_name, involvement, assigned_role, profile_complete, messaging_enabled").order("email");
     var sections = await supabase.from("member_sections").select("id, slug, title, sort_order").order("sort_order");
     var access = await supabase.from("section_access").select("user_id, section_id, status");
     var content = await supabase.from("member_section_content").select("section_id, body");
@@ -585,6 +829,20 @@
       });
     }
 
+    var masterButton = document.getElementById("messenger-master-toggle");
+    var settings = await supabase.from("messenger_settings").select("enabled").eq("id", 1).maybeSingle();
+    if (masterButton && settings.data) {
+      masterButton.textContent = settings.data.enabled ? "Turn messenger off" : "Turn messenger on";
+      masterButton.onclick = async function () {
+        var result = await supabase
+          .from("messenger_settings")
+          .update({ enabled: !settings.data.enabled })
+          .eq("id", 1);
+        if (result.error) showMessage(statusEl, friendlyError(result.error), "error");
+        else await renderAdmin(session);
+      };
+    }
+
     membersEl.replaceChildren();
     var table = document.createElement("table");
     table.className = "admin-table";
@@ -662,6 +920,19 @@
         emailTd.appendChild(typeSelect);
         emailTd.appendChild(typeButton);
         emailTd.appendChild(approveAll);
+        var messageToggle = document.createElement("button");
+        messageToggle.type = "button";
+        messageToggle.className = "button";
+        messageToggle.textContent = profile.messaging_enabled ? "Turn messaging off" : "Turn messaging on";
+        messageToggle.addEventListener("click", async function () {
+          var result = await supabase
+            .from("member_profiles")
+            .update({ messaging_enabled: !profile.messaging_enabled })
+            .eq("user_id", profile.user_id);
+          if (result.error) showMessage(statusEl, friendlyError(result.error), "error");
+          else await renderAdmin(session);
+        });
+        emailTd.appendChild(messageToggle);
       }
       var roleTd = document.createElement("td");
       roleTd.textContent = profile.role;
