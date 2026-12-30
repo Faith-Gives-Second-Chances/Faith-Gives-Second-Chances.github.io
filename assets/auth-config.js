@@ -15,6 +15,6 @@
      An older anon key that starts with eyJ also works in that same box.
 */
 window.F2C_AUTH_CONFIG = {
-  SUPABASE_URL: "YOUR_SUPABASE_URL",
-  SUPABASE_PUBLISHABLE_KEY: "YOUR_SUPABASE_PUBLISHABLE_KEY"
+  SUPABASE_URL: "https://zkahskwvcjkezhjehuuu.supabase.co",
+  SUPABASE_PUBLISHABLE_KEY: "sb_publishable_t28RBL30hq9tFQlsP8SZJQ_LFjzBSHj"
 };

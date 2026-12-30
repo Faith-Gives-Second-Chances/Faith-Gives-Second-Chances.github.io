@@ -68,17 +68,11 @@ You do not need to write code. You will create a free Supabase account, paste tw
    - Copy all of it, paste it into the SQL Editor, and click **Run**.
    - This creates one members note that only signed-in members can read.
 
-5. **Paste the two public values into the website**
-   - In Supabase, click **Connect**, or open **Settings → API Keys**.
-   - Copy the **Project URL**. It looks like `https://abcdefgh.supabase.co`.
-   - Copy the **publishable** key. It starts with `sb_publishable_`. If you only see an older **anon** key that starts with `eyJ`, that one also works.
-   - Do **not** copy the secret key.
-   - On GitHub, open `assets/auth-config.js`.
-   - Replace `YOUR_SUPABASE_URL` with the Project URL.
-   - Replace `YOUR_SUPABASE_PUBLISHABLE_KEY` with the publishable key.
-   - Keep the quotation marks.
-   - Save the file on the `main` branch, or merge the pull request that contains your paste.
-   - Wait a minute for GitHub Pages to update.
+5. **Public website settings**
+   - The Project URL and publishable key for the F2C Members project are already in `assets/auth-config.js`.
+   - Those two values are meant to be public. They only name the project.
+   - Do **not** paste a secret key into that file.
+   - If the project keys ever change, open `assets/auth-config.js`, replace the two values, keep the quotation marks, and save.
 
 6. **Try it**
    - Open https://faith-gives-second-chances.github.io/register.html
