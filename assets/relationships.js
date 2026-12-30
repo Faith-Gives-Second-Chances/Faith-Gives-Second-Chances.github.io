@@ -210,8 +210,10 @@
       formBox.appendChild(card);
     });
     var newTitle = document.createElement("input");
+    newTitle.id = "new-form-title";
     newTitle.placeholder = "New form title";
     var newField = document.createElement("input");
+    newField.id = "new-form-field";
     newField.placeholder = "First field label";
     var audience = document.createElement("select");
     ["admin_only", "self", "assigned_mentor", "linked_family"].forEach(function (value) {

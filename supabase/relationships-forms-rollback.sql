@@ -33,6 +33,9 @@ drop table if exists public.family_links;
 drop table if exists public.mentor_matches;
 drop table if exists public.mentor_settings;
 
+drop function if exists private.audit_form_answer();
+drop function if exists private.stamp_form_answer();
+drop function if exists private.clear_inactive_family_shares();
 drop function if exists private.audit_relationship_row();
 drop function if exists private.end_relationships_on_role_change();
 drop function if exists private.protect_family_link_update();
@@ -44,3 +47,6 @@ drop function if exists private.mentor_can_take_client(uuid);
 drop function if exists private.family_shared_field(uuid, uuid);
 drop function if exists private.has_active_family_link(uuid);
 drop function if exists private.is_client_mentor(uuid);
+drop function if exists private.form_audience_allows_family(text);
+drop function if exists private.form_audience_allows_mentor(text);
+drop function if exists private.relationships_member_ready();

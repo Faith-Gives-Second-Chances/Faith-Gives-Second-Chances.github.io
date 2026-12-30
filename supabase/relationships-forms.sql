@@ -85,10 +85,13 @@ create table if not exists public.form_answers (
   field_id uuid not null references public.form_fields(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   answer text not null default '',
+  audience_at_write text,
   updated_at timestamptz not null default now(),
   primary key (field_id, user_id),
   constraint form_answers_length check (char_length(answer) <= 500)
 );
+
+alter table public.form_answers add column if not exists audience_at_write text;
 
 create table if not exists public.form_field_shares (
   field_id uuid not null references public.form_fields(id) on delete cascade,
@@ -127,6 +130,40 @@ grant select, insert, delete on table public.form_field_shares to authenticated;
 -- ---------------------------------------------------------------------------
 -- Helpers. is_client_mentor is the stable check for other portal work.
 -- ---------------------------------------------------------------------------
+
+create or replace function private.relationships_member_ready()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.member_profiles p
+    where p.user_id = (select auth.uid())
+      and p.profile_complete = true
+      and (p.role = 'admin' or p.assigned_role is not null)
+  );
+$$;
+
+create or replace function private.form_audience_allows_mentor(p_audience text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_audience = 'assigned_mentor';
+$$;
+
+create or replace function private.form_audience_allows_family(p_audience text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_audience = 'linked_family';
+$$;
 
 create or replace function private.is_client_mentor(p_client_id uuid)
 returns boolean
@@ -319,7 +356,21 @@ security definer
 set search_path = ''
 as $$
 begin
+  if new.family_id is distinct from old.family_id
+     or new.client_id is distinct from old.client_id
+     or new.family_name is distinct from old.family_name
+     or new.client_name is distinct from old.client_name
+     or new.proposed_by is distinct from old.proposed_by
+     or new.proposed_at is distinct from old.proposed_at then
+    raise exception 'Family link details cannot be changed';
+  end if;
   if (select private.is_admin()) then
+    if new.status = 'active' and old.status is distinct from 'active' then
+      raise exception 'Only the client can accept this family link';
+    end if;
+    if old.status = 'revoked' and new.status is distinct from 'revoked' then
+      raise exception 'A revoked family link cannot be reopened';
+    end if;
     return new;
   end if;
   if new.family_id is distinct from old.family_id
@@ -341,6 +392,64 @@ begin
     end if;
   end if;
   raise exception 'Only the client can accept or revoke this family link';
+end;
+$$;
+
+create or replace function private.clear_inactive_family_shares()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.status is distinct from 'active' then
+    delete from public.family_shares where link_id = new.id;
+    delete from public.form_field_shares where link_id = new.id;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function private.stamp_form_answer()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is not null and not (select private.relationships_member_ready()) then
+    raise exception 'Only an approved member can save a form answer';
+  end if;
+  if (select auth.uid()) is not null
+     and new.user_id is distinct from (select auth.uid())
+     and not (select private.is_admin()) then
+    raise exception 'Members can save only their own form answers';
+  end if;
+  select f.audience into new.audience_at_write
+  from public.form_fields f
+  where f.id = new.field_id;
+  if new.audience_at_write is null then
+    raise exception 'That form field was not found';
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+create or replace function private.audit_form_answer()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.write_audit(
+    case when tg_op = 'INSERT' then 'form_answer_saved' else 'form_answer_updated' end,
+    new.user_id,
+    null,
+    jsonb_build_object('field_id', new.field_id)
+  );
+  return new;
 end;
 $$;
 
@@ -422,6 +531,9 @@ begin
 end;
 $$;
 
+revoke all on function private.relationships_member_ready() from public, anon;
+revoke all on function private.form_audience_allows_mentor(text) from public, anon;
+revoke all on function private.form_audience_allows_family(text) from public, anon;
 revoke all on function private.is_client_mentor(uuid) from public, anon;
 revoke all on function private.has_active_family_link(uuid) from public, anon;
 revoke all on function private.family_shared_field(uuid, uuid) from public, anon;
@@ -431,9 +543,15 @@ revoke all on function private.end_match_when_helper_removed() from public, anon
 revoke all on function private.check_mentor_match() from public, anon, authenticated;
 revoke all on function private.check_family_link() from public, anon, authenticated;
 revoke all on function private.protect_family_link_update() from public, anon, authenticated;
+revoke all on function private.clear_inactive_family_shares() from public, anon, authenticated;
+revoke all on function private.stamp_form_answer() from public, anon, authenticated;
+revoke all on function private.audit_form_answer() from public, anon, authenticated;
 revoke all on function private.end_relationships_on_role_change() from public, anon, authenticated;
 revoke all on function private.audit_relationship_row() from public, anon, authenticated;
 
+grant execute on function private.relationships_member_ready() to authenticated;
+grant execute on function private.form_audience_allows_mentor(text) to authenticated;
+grant execute on function private.form_audience_allows_family(text) to authenticated;
 grant execute on function private.is_client_mentor(uuid) to authenticated;
 grant execute on function private.has_active_family_link(uuid) to authenticated;
 grant execute on function private.family_shared_field(uuid, uuid) to authenticated;
@@ -478,6 +596,21 @@ create trigger on_family_link_audit
   after insert or update on public.family_links
   for each row execute function private.audit_relationship_row();
 
+drop trigger if exists on_family_link_clear_shares on public.family_links;
+create trigger on_family_link_clear_shares
+  after update on public.family_links
+  for each row execute function private.clear_inactive_family_shares();
+
+drop trigger if exists on_form_answer_stamp on public.form_answers;
+create trigger on_form_answer_stamp
+  before insert or update on public.form_answers
+  for each row execute function private.stamp_form_answer();
+
+drop trigger if exists on_form_answer_audit on public.form_answers;
+create trigger on_form_answer_audit
+  after insert or update on public.form_answers
+  for each row execute function private.audit_form_answer();
+
 drop trigger if exists on_form_audit on public.form_forms;
 create trigger on_form_audit
   after insert or update on public.form_forms
@@ -500,7 +633,10 @@ create trigger on_relationship_role_change
 drop policy if exists "Mentors and admins can read mentor settings" on public.mentor_settings;
 create policy "Mentors and admins can read mentor settings"
   on public.mentor_settings for select to authenticated
-  using ((select private.is_admin()) or mentor_id = (select auth.uid()));
+  using (
+    (select private.relationships_member_ready())
+    and ((select private.is_admin()) or mentor_id = (select auth.uid()))
+  );
 
 drop policy if exists "Admins and mentors can save mentor settings" on public.mentor_settings;
 create policy "Admins and mentors can save mentor settings"
@@ -519,16 +655,25 @@ create policy "Admins and mentors can save mentor settings"
 drop policy if exists "Admins and mentors can update mentor settings" on public.mentor_settings;
 create policy "Admins and mentors can update mentor settings"
   on public.mentor_settings for update to authenticated
-  using ((select private.is_admin()) or mentor_id = (select auth.uid()))
-  with check ((select private.is_admin()) or mentor_id = (select auth.uid()));
+  using (
+    (select private.relationships_member_ready())
+    and ((select private.is_admin()) or mentor_id = (select auth.uid()))
+  )
+  with check (
+    (select private.relationships_member_ready())
+    and ((select private.is_admin()) or mentor_id = (select auth.uid()))
+  );
 
 drop policy if exists "Match participants and admins can read matches" on public.mentor_matches;
 create policy "Match participants and admins can read matches"
   on public.mentor_matches for select to authenticated
   using (
-    (select private.is_admin())
-    or client_id = (select auth.uid())
-    or mentor_id = (select auth.uid())
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or client_id = (select auth.uid())
+      or mentor_id = (select auth.uid())
+    )
   );
 
 drop policy if exists "Admins can assign mentor matches" on public.mentor_matches;
@@ -546,9 +691,12 @@ drop policy if exists "Link participants and admins can read family links" on pu
 create policy "Link participants and admins can read family links"
   on public.family_links for select to authenticated
   using (
-    (select private.is_admin())
-    or client_id = (select auth.uid())
-    or family_id = (select auth.uid())
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or client_id = (select auth.uid())
+      or family_id = (select auth.uid())
+    )
   );
 
 drop policy if exists "Admins can propose family links" on public.family_links;
@@ -566,11 +714,20 @@ drop policy if exists "Link participants and admins can read family shares" on p
 create policy "Link participants and admins can read family shares"
   on public.family_shares for select to authenticated
   using (
-    (select private.is_admin())
-    or exists (
-      select 1 from public.family_links l
-      where l.id = link_id
-        and (l.client_id = (select auth.uid()) or l.family_id = (select auth.uid()))
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or exists (
+        select 1 from public.family_links l
+        where l.id = link_id
+          and l.client_id = (select auth.uid())
+      )
+      or exists (
+        select 1 from public.family_links l
+        where l.id = link_id
+          and l.family_id = (select auth.uid())
+          and l.status = 'active'
+      )
     )
   );
 
@@ -599,7 +756,7 @@ create policy "Clients can stop sharing with family"
 drop policy if exists "Signed-in members can read forms" on public.form_forms;
 create policy "Signed-in members can read forms"
   on public.form_forms for select to authenticated
-  using (true);
+  using ((select private.relationships_member_ready()));
 
 drop policy if exists "Admins can create forms" on public.form_forms;
 create policy "Admins can create forms"
@@ -616,8 +773,11 @@ drop policy if exists "Members can read fields they may answer or review" on pub
 create policy "Members can read fields they may answer or review"
   on public.form_fields for select to authenticated
   using (
-    (select private.is_admin())
-    or audience in ('self', 'assigned_mentor', 'linked_family')
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or audience in ('self', 'assigned_mentor', 'linked_family')
+    )
   );
 
 drop policy if exists "Admins can create form fields" on public.form_fields;
@@ -640,42 +800,61 @@ drop policy if exists "People can read answers allowed by field audience" on pub
 create policy "People can read answers allowed by field audience"
   on public.form_answers for select to authenticated
   using (
-    (select private.is_admin())
-    or user_id = (select auth.uid())
-    or exists (
-      select 1 from public.form_fields f
-      where f.id = field_id
-        and f.audience = 'assigned_mentor'
-        and (select private.is_client_mentor(form_answers.user_id))
-    )
-    or exists (
-      select 1 from public.form_fields f
-      where f.id = field_id
-        and f.audience = 'linked_family'
-        and (select private.family_shared_field(f.id, form_answers.user_id))
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or user_id = (select auth.uid())
+      or exists (
+        select 1 from public.form_fields f
+        where f.id = field_id
+          and (select private.form_audience_allows_mentor(f.audience))
+          and (select private.form_audience_allows_mentor(form_answers.audience_at_write))
+          and (select private.is_client_mentor(form_answers.user_id))
+      )
+      or exists (
+        select 1 from public.form_fields f
+        where f.id = field_id
+          and (select private.form_audience_allows_family(f.audience))
+          and (select private.form_audience_allows_family(form_answers.audience_at_write))
+          and (select private.family_shared_field(f.id, form_answers.user_id))
+      )
     )
   );
 
 drop policy if exists "Members can save their own form answers" on public.form_answers;
 create policy "Members can save their own form answers"
   on public.form_answers for insert to authenticated
-  with check (user_id = (select auth.uid()));
+  with check (
+    (select private.relationships_member_ready())
+    and user_id = (select auth.uid())
+  );
 
 drop policy if exists "Members can update their own form answers" on public.form_answers;
 create policy "Members can update their own form answers"
   on public.form_answers for update to authenticated
-  using (user_id = (select auth.uid()))
-  with check (user_id = (select auth.uid()));
+  using (
+    (select private.relationships_member_ready())
+    and user_id = (select auth.uid())
+  )
+  with check (
+    (select private.relationships_member_ready())
+    and user_id = (select auth.uid())
+  );
 
 drop policy if exists "People can read field shares for their links" on public.form_field_shares;
 create policy "People can read field shares for their links"
   on public.form_field_shares for select to authenticated
   using (
-    (select private.is_admin())
-    or user_id = (select auth.uid())
-    or exists (
-      select 1 from public.family_links l
-      where l.id = link_id and l.family_id = (select auth.uid())
+    (select private.relationships_member_ready())
+    and (
+      (select private.is_admin())
+      or user_id = (select auth.uid())
+      or exists (
+        select 1 from public.family_links l
+        where l.id = link_id
+          and l.family_id = (select auth.uid())
+          and l.status = 'active'
+      )
     )
   );
 
@@ -732,3 +911,9 @@ where not exists (
   select 1 from public.form_fields existing
   where existing.form_id = f.id and existing.label = v.label
 );
+
+update public.form_answers a
+set audience_at_write = f.audience
+from public.form_fields f
+where f.id = a.field_id
+  and a.audience_at_write is null;
