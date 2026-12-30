@@ -15,9 +15,9 @@ GitHub Pages can only publish files. It cannot keep passwords safe. Member accou
 - The Project URL and **publishable** key in `assets/auth-config.js` are public on purpose. They only name the project.
 - **Never** paste a secret key (`sb_secret_...`) or a `service_role` key into this website, GitHub, email, or chat.
 - Anything in this GitHub repository is public, including `members.html`.
-- The members page is only a shell. The welcome heading and members notes are stored in Supabase. Supabase gives those notes only to a signed-in member.
+- The members page is only a shell. Private section notes are stored in Supabase. Supabase gives each section’s notes only to an admin or to a member approved for that section.
 - The login check in the browser sends logged-out visitors to the Login page. The real lock is the Supabase security rule, not hidden HTML.
-- Anyone who can register can then read the members notes. If you later want only approved people, turn off new sign-ups in Supabase after your members have accounts.
+- Anyone may register and log in. A new member starts with no private section access.
 
 ### New pages
 
@@ -28,8 +28,9 @@ GitHub Pages can only publish files. It cannot keep passwords safe. Member accou
 | Forgot password | https://faith-gives-second-chances.github.io/forgot-password.html |
 | Choose a new password | https://faith-gives-second-chances.github.io/reset-password.html |
 | Members | https://faith-gives-second-chances.github.io/members.html |
+| Admin | https://faith-gives-second-chances.github.io/admin.html |
 
-Logged-out visitors who open the Members page are sent to Login. After a successful login, members go to the Members page.
+Logged-out visitors who open the Members page are sent to Login. After a successful login, members go to the Members home. The Admin page is only for admins.
 
 ### Step-by-step setup for Raymond
 
@@ -83,14 +84,37 @@ You do not need to write code. You will create a free Supabase account, paste tw
    - Use **Logout** when you are done.
    - Open the Members page again while logged out. You should be sent to Login.
 
-### How to change the members welcome note later
+### Member approval and private sections
 
-1. Open your Supabase project.
-2. Open **Table Editor**.
-3. Open the `members_content` table.
-4. Edit the `heading` and `body` cells in the one row.
-5. Leave a blank line between paragraphs in `body`.
-6. Save. Signed-in members will see the new text the next time they open the Members page.
+This needs one more SQL file after the first members table is already in place.
+
+**Safe order**
+
+1. Merge the website change first. Until the new SQL is applied, a signed-in person still sees the old welcome page.
+2. Then open the Supabase **SQL Editor**, paste all of `supabase/member-sections.sql`, and click **Run**.
+3. Refresh the website.
+
+You can also run the SQL first. The current live Members page will keep working for Raymond. After the website change is merged, the new Members home and Admin page will use the new tables.
+
+**What Raymond does on the Admin page**
+
+1. Log in with Raymond’s account.
+2. Open https://faith-gives-second-chances.github.io/admin.html
+3. Read each person’s registration details next to their requests.
+4. Click **Approve**, **Deny**, **Grant**, **Revoke**, or **Approve all**.
+5. Use **Change type** if someone registered under the wrong heading.
+6. Add a section, or edit a section’s title, content, and who it is meant for.
+
+A member cannot approve themselves, and an admin cannot remove their own access from this page. Removing access takes effect the next time that person’s browser asks Supabase for the notes.
+
+If an older account has no finished profile, that person is asked to fill it in the next time they log in.
+
+### How to change a private section later
+
+1. Log in as admin.
+2. Open the Admin page.
+3. Edit the section title or content.
+4. Click **Save section**.
 
 Do not put private members notes into `members.html`. That file is public.
 
@@ -99,5 +123,6 @@ Do not put private members notes into `members.html`. That file is public.
 - If Login says member login is not connected yet, the two values in `assets/auth-config.js` are still the placeholders, or the quotation marks were removed.
 - If the confirmation or reset email opens the wrong page, check Site URL and Redirect URLs.
 - If the Members page says the notes could not be loaded, run `supabase/members-content.sql` again.
+- If the Members home or Admin page cannot load the new lists, run `supabase/member-sections.sql`.
 - Check spam for Supabase emails.
 - Free Supabase projects can pause after a long idle period. Open the Supabase dashboard and resume the project if login suddenly stops.

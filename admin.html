@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Member access admin for Faith Gives Second Chances"><meta name="robots" content="noindex,nofollow"><title>Admin | Faith Gives Second Chances</title><link rel="icon" type="image/svg+xml" href="assets/favicon.svg"><link rel="stylesheet" href="assets/style.css"></head>
+<body data-page="admin"><a class="skip" href="#main">Skip to content</a><div class="topbar">CHRIST-CENTERED MINISTRY IN DEVELOPMENT · ASHLAND, OHIO</div><header class="header"><div class="navwrap"><a class="brand" href="index.html"><span class="mark" aria-hidden="true">✝</span><span>Faith Gives Second Chances<small>Loving God. Serving People. Restoring Hope.</small></span></a><nav aria-label="Main navigation" class="navlinks"><a href="index.html">Home</a><a href="founder.html">Meet Our Founder</a><a href="why-f2c.html">Why F2C Exists</a><a href="programs.html">Programs</a><a href="statement-of-faith.html">Statement of Faith</a><a href="community-outreach.html">Community Outreach</a><a href="how-you-can-help.html">How You Can Help</a><a href="walkathon.html">Second Chance Walkathon</a><a href="word-and-walk.html">The Word &amp; the Walk</a><a href="events.html">Events &amp; Announcements</a><a href="prayer.html">Prayer Requests</a><a href="contact.html">Contact Us</a><a href="login.html" data-auth-guest>Login</a><a href="register.html" data-auth-guest>Register</a><a href="members.html" data-auth-member hidden>Members</a><a href="admin.html" data-auth-admin hidden aria-current="page">Admin</a><button type="button" class="nav-text-btn" data-auth-member data-logout hidden>Logout</button></nav></div></header><main id="main"><section class="hero"><div class="hero-inner"><div><div class="eyebrow">Faith Gives Second Chances · Ashland, Ohio</div><h1>Admin</h1><p>Approve section requests and edit private member notes.</p></div></div></section><section class="section content" id="admin-gate"><p>Checking admin access…</p></section>
+<section class="section" id="admin-content" hidden>
+<p class="kicker">Signed in as <span id="admin-email"></span></p>
+<p id="admin-status" class="form-message" hidden></p>
+<h2>Pending requests</h2>
+<div id="admin-pending" class="admin-block"></div>
+<h2>Members and section access</h2>
+<p>Approve, deny, or revoke one section at a time. You can also grant a section without a request. You cannot remove your own access.</p>
+<div id="admin-members" class="admin-block"></div>
+<h2>Private sections</h2>
+<p>Add a section or edit its title and content here. You do not need the Supabase dashboard for this.</p>
+<form id="admin-new-section" class="auth-form">
+<label for="new-section-title">New section title</label>
+<input id="new-section-title" name="title" type="text" required>
+<label for="new-section-body">New section content</label>
+<textarea id="new-section-body" name="body" rows="5"></textarea>
+<fieldset class="type-picks"><legend>Show this section to</legend>
+<label><input type="checkbox" name="types" value="participant"> Program participant/client</label>
+<label><input type="checkbox" name="types" value="mentor"> Mentor</label>
+<label><input type="checkbox" name="types" value="volunteer"> Volunteer</label>
+<label><input type="checkbox" name="types" value="church"> Church or pastor</label>
+<label><input type="checkbox" name="types" value="partner"> Partner organization</label>
+<label><input type="checkbox" name="types" value="supporter"> Supporter/donor</label>
+</fieldset>
+<button class="button" type="submit">Add section</button>
+</form>
+<div id="admin-sections" class="admin-block"></div>
+<p><a class="button" href="members.html">Back to Members</a> <button type="button" class="button" data-logout>Logout</button></p>
+</section></main><footer class="footer"><div class="footwrap"><div><strong>Faith Gives Second Chances (F2C)</strong><br>Ashland, Ohio<small>Loving God. Serving People. Restoring Hope.</small></div><div><a href="contact.html">Contact Us</a> · <a href="how-you-can-help.html">How You Can Help</a><br><a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=faithgivesecondchance%40gmail.com" target="_blank" rel="noopener noreferrer">faithgivesecondchance@gmail.com</a><small>Our proposed residential program is not yet open.</small></div></div></footer><script src="assets/auth-config.js"></script><script src="assets/supabase.js"></script><script src="assets/auth.js"></script></body></html>
