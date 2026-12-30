@@ -1,3 +1,86 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Members area for Faith Gives Second Chances"><meta name="robots" content="noindex,nofollow"><title>Members | Faith Gives Second Chances</title><link rel="icon" type="image/svg+xml" href="assets/favicon.svg"><link rel="stylesheet" href="assets/style.css"></head>
-<body data-page="members"><a class="skip" href="#main">Skip to content</a><div class="topbar">CHRIST-CENTERED MINISTRY IN DEVELOPMENT · ASHLAND, OHIO</div><header class="header"><div class="navwrap"><a class="brand" href="index.html"><span class="mark" aria-hidden="true">✝</span><span>Faith Gives Second Chances<small>Loving God. Serving People. Restoring Hope.</small></span></a><nav aria-label="Main navigation" class="navlinks"><a href="index.html">Home</a><a href="founder.html">Meet Our Founder</a><a href="why-f2c.html">Why F2C Exists</a><a href="programs.html">Programs</a><a href="statement-of-faith.html">Statement of Faith</a><a href="community-outreach.html">Community Outreach</a><a href="how-you-can-help.html">How You Can Help</a><a href="walkathon.html">Second Chance Walkathon</a><a href="word-and-walk.html">The Word &amp; the Walk</a><a href="events.html">Events &amp; Announcements</a><a href="prayer.html">Prayer Requests</a><a href="contact.html">Contact Us</a><a href="login.html" data-auth-guest>Login</a><a href="register.html" data-auth-guest>Register</a><a href="members.html" data-auth-member hidden aria-current="page">Members</a><button type="button" class="nav-text-btn" data-auth-member data-logout hidden>Logout</button></nav></div></header><main id="main"><section class="hero"><div class="hero-inner"><div><div class="eyebrow">Faith Gives Second Chances · Ashland, Ohio</div><h1>Members</h1><p>A private place for signed-in members.</p></div></div></section><section class="section content" id="members-gate"><p>Checking your sign-in…</p></section><section class="section content" id="members-content" hidden><p class="kicker">Signed in as <span id="members-email"></span></p><h2 id="members-heading"></h2><p id="members-status" class="form-message" hidden></p><div id="members-body" class="members-body"></div><p><button type="button" class="button" data-logout>Logout</button></p></section></main><footer class="footer"><div class="footwrap"><div><strong>Faith Gives Second Chances (F2C)</strong><br>Ashland, Ohio<small>Loving God. Serving People. Restoring Hope.</small></div><div><a href="contact.html">Contact Us</a> · <a href="how-you-can-help.html">How You Can Help</a><br><a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=faithgivesecondchance%40gmail.com" target="_blank" rel="noopener noreferrer">faithgivesecondchance@gmail.com</a><small>Our proposed residential program is not yet open.</small></div></div></footer><script src="assets/auth-config.js"></script><script src="assets/supabase.js"></script><script src="assets/auth.js"></script></body></html>
+<body data-page="members"><a class="skip" href="#main">Skip to content</a><div class="topbar">CHRIST-CENTERED MINISTRY IN DEVELOPMENT · ASHLAND, OHIO</div><header class="header"><div class="navwrap"><a class="brand" href="index.html"><span class="mark" aria-hidden="true">✝</span><span>Faith Gives Second Chances<small>Loving God. Serving People. Restoring Hope.</small></span></a><nav aria-label="Main navigation" class="navlinks"><a href="index.html">Home</a><a href="founder.html">Meet Our Founder</a><a href="why-f2c.html">Why F2C Exists</a><a href="programs.html">Programs</a><a href="statement-of-faith.html">Statement of Faith</a><a href="community-outreach.html">Community Outreach</a><a href="how-you-can-help.html">How You Can Help</a><a href="walkathon.html">Second Chance Walkathon</a><a href="word-and-walk.html">The Word &amp; the Walk</a><a href="events.html">Events &amp; Announcements</a><a href="prayer.html">Prayer Requests</a><a href="contact.html">Contact Us</a><a href="login.html" data-auth-guest>Login</a><a href="register.html" data-auth-guest>Register</a><a href="members.html" data-auth-member hidden aria-current="page">Members</a><a href="admin.html" data-auth-admin hidden>Admin</a><button type="button" class="nav-text-btn" data-auth-member data-logout hidden>Logout</button></nav></div></header><main id="main"><section class="hero"><div class="hero-inner"><div><div class="eyebrow">Faith Gives Second Chances · Ashland, Ohio</div><h1>Members</h1><p>A private place for signed-in members.</p></div></div></section><section class="section content" id="members-gate"><p>Checking your sign-in…</p></section>
+<section class="section content" id="members-legacy" hidden>
+<p class="kicker">Signed in as <span id="members-email-legacy"></span></p>
+<h2 id="members-heading"></h2>
+<p id="members-status" class="form-message" hidden></p>
+<div id="members-body" class="members-body"></div>
+<p><button type="button" class="button" data-logout>Logout</button></p>
+</section>
+<section class="section content" id="members-profile" hidden>
+<h2>Please finish your member profile</h2>
+<p>We need a few details before we can show the private sections that fit you. Please do not include medical, legal, or other sensitive personal details.</p>
+<form id="profile-form" class="auth-form auth-form-wide" novalidate>
+<label for="full_name">Full name</label>
+<input id="full_name" name="full_name" type="text" autocomplete="name" required>
+<label for="phone">Phone</label>
+<input id="phone" name="phone" type="tel" autocomplete="tel" required>
+<label for="city_state">City and state</label>
+<input id="city_state" name="city_state" type="text" required>
+<label for="organization_name">Organization or church name</label>
+<input id="organization_name" name="organization_name" type="text">
+<p class="muted">Optional.</p>
+<label for="involvement">Who are you and how would you like to be involved?</label>
+<textarea id="involvement" name="involvement" rows="4" required></textarea>
+<button class="button" type="submit">Save profile</button>
+</form>
+<p id="profile-message" class="form-message" hidden></p>
+</section>
+<section class="section content" id="members-waiting" hidden>
+<p class="kicker">Signed in as <span id="members-email-waiting"></span></p>
+<h2>Waiting for approval</h2>
+<p>Thank you for registering. An admin will read your answers and assign a role. Until then, no private sections are available.</p>
+<p><button type="button" class="button" data-logout>Logout</button></p>
+</section>
+<section class="section content" id="members-content" hidden>
+<p class="kicker">Signed in as <span id="members-email"></span></p>
+<h2>Members home</h2>
+<p>You can see the private sections for your assigned role. Request access if needed. An admin still has to approve each section before its notes appear.</p>
+<section id="profile-card" class="profile-card">
+<h3>Your profile</h3>
+<img id="profile-photo" class="profile-photo" alt="Your profile photo" hidden>
+<p id="profile-photo-empty" class="muted">No photo yet.</p>
+<p><strong id="profile-card-name"></strong></p>
+<p id="profile-card-role" class="muted"></p>
+<p id="profile-card-about"></p>
+<form id="profile-card-form" class="auth-form auth-form-wide">
+<label for="about_me">About me</label>
+<textarea id="about_me" name="about_me" rows="3" maxlength="280"></textarea>
+<p class="muted">Optional. Up to 280 characters. Please do not include medical, legal, or other sensitive personal details.</p>
+<label for="profile_photo">Profile photo</label>
+<input id="profile_photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+<p class="muted">Optional. JPEG, PNG, or WebP. The photo is resized in your browser before it is saved, which removes location details.</p>
+<button class="button" type="submit">Save profile card</button>
+<button class="button" type="button" id="profile-photo-remove">Remove photo</button>
+</form>
+<p id="profile-card-status" class="form-message" hidden></p>
+</section>
+<p id="members-home-status" class="form-message" hidden></p>
+<div id="section-list" class="section-list"></div>
+<section id="messenger" class="messenger" hidden>
+<h2>Messages <span id="messenger-unread" class="status" hidden>Unread</span></h2>
+<p class="callout">This messenger is not for emergencies. If you are in danger, call 911. For a mental health crisis in the United States, call or text 988.</p>
+<p id="messenger-status" class="form-message" hidden></p>
+<div class="messenger-layout">
+<div id="messenger-contacts" class="messenger-contacts"></div>
+<div class="messenger-thread">
+<p id="messenger-with" class="muted">Choose a member to read or send a message.</p>
+<div id="messenger-profile" class="profile-card messenger-profile" hidden>
+<img id="messenger-profile-photo" class="profile-photo" alt="" hidden>
+<p><strong id="messenger-profile-name"></strong></p>
+<p id="messenger-profile-role" class="muted"></p>
+<p id="messenger-profile-about"></p>
+</div>
+<div id="messenger-messages" class="messenger-messages"></div>
+<form id="messenger-form" class="auth-form" hidden>
+<label for="messenger-body">Message</label>
+<textarea id="messenger-body" name="body" rows="3" maxlength="1000" required></textarea>
+<p class="muted">Up to 1000 characters.</p>
+<button class="button" type="submit">Send</button>
+</form>
+</div>
+</div>
+</section>
+<p><button type="button" class="button" data-logout>Logout</button></p>
+</section></main><footer class="footer"><div class="footwrap"><div><strong>Faith Gives Second Chances (F2C)</strong><br>Ashland, Ohio<small>Loving God. Serving People. Restoring Hope.</small></div><div><a href="contact.html">Contact Us</a> · <a href="how-you-can-help.html">How You Can Help</a><br><a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=faithgivesecondchance%40gmail.com" target="_blank" rel="noopener noreferrer">faithgivesecondchance@gmail.com</a><small>Our proposed residential program is not yet open.</small></div></div></footer><script src="assets/auth-config.js"></script><script src="assets/supabase.js"></script><script src="assets/auth.js"></script></body></html>
