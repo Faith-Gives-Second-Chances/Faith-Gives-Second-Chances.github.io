@@ -105,7 +105,7 @@ You can also run the SQL first. The current live Members page will keep working 
 5. Read **Who are you and how would you like to be involved?**, then click **Assign role**.
 6. After a role is assigned, approve section requests. A role does not make someone an admin.
 7. Add a section, or edit a section’s title, content, and which roles can see it.
-8. Use the messenger switches. The master switch turns member messaging off for everyone except admins. Each member starts with messaging off until you turn it on.
+8. Turn messaging on or off for each member. Each member starts with messaging off until you turn it on. Admins can always message.
 
 Approved members can message each other from the Members page. The contact list shows only a name and role. The messenger is not for emergencies. Call 911 or 988 in a crisis.
 

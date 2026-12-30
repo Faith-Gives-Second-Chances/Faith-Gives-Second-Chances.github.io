@@ -408,10 +408,10 @@
   var MESSAGE_LIMIT = 1000;
   var activeThread = null;
 
-  function canUseMessenger(profile, masterOn) {
+  function canUseMessenger(profile) {
     if (!profile) return false;
     if (profile.role === "admin") return true;
-    return !!(masterOn && profile.assigned_role && profile.messaging_enabled);
+    return !!(profile.assigned_role && profile.messaging_enabled);
   }
 
   async function loadMessenger(session, profileInfo) {
@@ -421,26 +421,16 @@
     if (!box || !contactsEl) return;
 
     var supabase = getClient();
-    var settings = await supabase.from("messenger_settings").select("enabled").eq("id", 1).maybeSingle();
-    if (settings.error && missingRelation(settings.error)) {
+    var directoryProbe = await supabase.from("member_directory").select("user_id");
+    if (directoryProbe.error && missingRelation(directoryProbe.error)) {
       box.hidden = true;
       return;
     }
 
-    var masterOn = !!(settings.data && settings.data.enabled);
-    if (!canUseMessenger(profileInfo.profile, masterOn)) {
+    if (!canUseMessenger(profileInfo.profile)) {
       box.hidden = false;
       contactsEl.replaceChildren();
-      showMessage(
-        statusEl,
-        profileInfo.profile && profileInfo.profile.role === "admin"
-          ? ""
-          : "Messaging is off until an admin turns it on for you.",
-        "error"
-      );
-      if (!(profileInfo.profile && profileInfo.profile.role === "admin") && !masterOn) {
-        showMessage(statusEl, "Messaging is turned off for the whole ministry right now.", "error");
-      }
+      showMessage(statusEl, "Messaging is off until an admin turns it on for you.", "error");
       return;
     }
 
@@ -478,12 +468,7 @@
 
     contactsEl.replaceChildren();
     var visible = (contacts.data || []).filter(function (person) {
-      return person.is_admin || person.messaging_enabled || masterOn;
-    });
-    // Directory RLS already hides people the current member cannot message with,
-    // except this extra filter keeps the list to name and role only.
-    visible = (contacts.data || []).filter(function (person) {
-      return person.is_admin || (masterOn && person.messaging_enabled);
+      return person.is_admin || person.messaging_enabled;
     });
 
     for (var i = 0; i < visible.length; i += 1) {
@@ -827,20 +812,6 @@
         card.appendChild(actions);
         pendingEl.appendChild(card);
       });
-    }
-
-    var masterButton = document.getElementById("messenger-master-toggle");
-    var settings = await supabase.from("messenger_settings").select("enabled").eq("id", 1).maybeSingle();
-    if (masterButton && settings.data) {
-      masterButton.textContent = settings.data.enabled ? "Turn messenger off" : "Turn messenger on";
-      masterButton.onclick = async function () {
-        var result = await supabase
-          .from("messenger_settings")
-          .update({ enabled: !settings.data.enabled })
-          .eq("id", 1);
-        if (result.error) showMessage(statusEl, friendlyError(result.error), "error");
-        else await renderAdmin(session);
-      };
     }
 
     membersEl.replaceChildren();

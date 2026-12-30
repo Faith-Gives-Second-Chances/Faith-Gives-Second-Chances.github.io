@@ -499,15 +499,9 @@ create policy "Admins can approve deny or revoke others"
   );
 
 -- Private one-to-one messenger. Contact cards never include email or phone.
-create table if not exists public.messenger_settings (
-  id integer primary key default 1,
-  enabled boolean not null default true,
-  constraint messenger_settings_one_row check (id = 1)
-);
-
-insert into public.messenger_settings (id, enabled)
-values (1, true)
-on conflict (id) do nothing;
+-- Messaging is controlled per member. There is no ministry-wide switch.
+drop function if exists private.messenger_master_on();
+drop table if exists public.messenger_settings;
 
 create table if not exists public.member_directory (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -542,33 +536,20 @@ create table if not exists public.message_reads (
   primary key (thread_id, user_id)
 );
 
-alter table public.messenger_settings enable row level security;
 alter table public.member_directory enable row level security;
 alter table public.message_threads enable row level security;
 alter table public.messages enable row level security;
 alter table public.message_reads enable row level security;
 
-revoke all on table public.messenger_settings from anon, authenticated, public;
 revoke all on table public.member_directory from anon, authenticated, public;
 revoke all on table public.message_threads from anon, authenticated, public;
 revoke all on table public.messages from anon, authenticated, public;
 revoke all on table public.message_reads from anon, authenticated, public;
 
-grant select, update on table public.messenger_settings to authenticated;
 grant select on table public.member_directory to authenticated;
 grant select, insert on table public.message_threads to authenticated;
 grant select, insert on table public.messages to authenticated;
 grant select, insert, update on table public.message_reads to authenticated;
-
-create or replace function private.messenger_master_on()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select coalesce((select enabled from public.messenger_settings where id = 1), false);
-$$;
 
 create or replace function private.can_use_messenger(p_user_id uuid)
 returns boolean
@@ -584,8 +565,7 @@ as $$
       and (
         p.role = 'admin'
         or (
-          (select private.messenger_master_on())
-          and p.assigned_role is not null
+          p.assigned_role is not null
           and p.messaging_enabled = true
         )
       )
@@ -639,11 +619,9 @@ begin
 end;
 $$;
 
-revoke all on function private.messenger_master_on() from public, anon;
 revoke all on function private.can_use_messenger(uuid) from public, anon;
 revoke all on function private.is_thread_member(uuid) from public, anon;
 revoke all on function private.sync_member_directory() from public, anon, authenticated;
-grant execute on function private.messenger_master_on() to authenticated;
 grant execute on function private.can_use_messenger(uuid) to authenticated;
 grant execute on function private.is_thread_member(uuid) to authenticated;
 
@@ -671,21 +649,6 @@ on conflict (user_id) do update
       role_label = excluded.role_label,
       is_admin = excluded.is_admin,
       messaging_enabled = excluded.messaging_enabled;
-
-drop policy if exists "Signed-in members can read messenger settings" on public.messenger_settings;
-create policy "Signed-in members can read messenger settings"
-  on public.messenger_settings
-  for select
-  to authenticated
-  using (true);
-
-drop policy if exists "Admins can change the master messenger switch" on public.messenger_settings;
-create policy "Admins can change the master messenger switch"
-  on public.messenger_settings
-  for update
-  to authenticated
-  using ((select private.is_admin()))
-  with check ((select private.is_admin()) and id = 1);
 
 drop policy if exists "Approved members can read the safe contact list" on public.member_directory;
 create policy "Approved members can read the safe contact list"
