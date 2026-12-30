@@ -182,6 +182,43 @@
     return value || "No role assigned yet";
   }
 
+  function memberName(profiles, userId) {
+    if (!userId) return "";
+    var match = (profiles || []).find(function (item) { return item.user_id === userId; });
+    if (match) return match.full_name || match.email || "Member";
+    return "Member";
+  }
+
+  function sectionTitle(sections, sectionId) {
+    if (!sectionId) return "";
+    var match = (sections || []).find(function (item) { return item.id === sectionId; });
+    return match ? match.title : "Section";
+  }
+
+  function formatAuditDetails(row, profiles, sections, roles) {
+    var details = row && row.details ? row.details : {};
+    var parts = [];
+    if (row && row.target_section_id) parts.push(sectionTitle(sections, row.target_section_id));
+    if (details.helper_id) parts.push("Helper: " + memberName(profiles, details.helper_id));
+    if (details.from !== undefined || details.to !== undefined) {
+      var fromValue = details.from;
+      var toValue = details.to;
+      if (row.action === "role_assigned") {
+        fromValue = fromValue ? roleLabel(roles, fromValue) : "No role";
+        toValue = toValue ? roleLabel(roles, toValue) : "No role";
+      }
+      if (row.action === "messaging_changed") {
+        fromValue = fromValue ? "On" : "Off";
+        toValue = toValue ? "On" : "Off";
+      }
+      parts.push("From " + fromValue + " to " + toValue);
+    } else if (details.status) {
+      parts.push("Status: " + details.status);
+    }
+    if (details.title) parts.push("Title: " + details.title);
+    return parts.join(" · ");
+  }
+
   function profileProblem(profile) {
     if (!profile.full_name) return "Please enter your full name.";
     if (!profile.phone) return "Please enter your phone number.";
@@ -1254,10 +1291,9 @@
           var actionTd = document.createElement("td");
           actionTd.textContent = String(row.action || "").replace(/_/g, " ");
           var personTd = document.createElement("td");
-          var target = (profiles.data || []).find(function (item) { return item.user_id === row.target_user_id; });
-          personTd.textContent = target ? (target.full_name || target.email) : (row.target_user_id ? "Member" : "—");
+          personTd.textContent = row.target_user_id ? memberName(profiles.data, row.target_user_id) : "—";
           var detailsTd = document.createElement("td");
-          detailsTd.textContent = row.details ? JSON.stringify(row.details) : "";
+          detailsTd.textContent = formatAuditDetails(row, profiles.data, sections.data, roleRows);
           tr.appendChild(whenTd);
           tr.appendChild(actionTd);
           tr.appendChild(personTd);
