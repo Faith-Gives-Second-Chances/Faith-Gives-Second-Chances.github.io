@@ -98,7 +98,7 @@
     panel.appendChild(meta);
     panel.appendChild(el("p", "muted", POINTS_NOTE));
     var actions = el("div", "trivia-actions");
-    var openRound = state.status && state.status.round_id && state.status.questions && state.status.questions.length;
+    var openRound = state.status && state.status.round_id && state.status.questions && state.status.questions.length && !state.status.round_finished;
     var unfinished = openRound && state.status.questions.some(function (q) { return !q.answered; });
     actions.appendChild(button(unfinished ? "Continue round" : "Start a round of 5", async function () {
       if (unfinished) {
@@ -121,6 +121,20 @@
     var question = currentQuestion();
     panel.appendChild(el("p", "muted trivia-draft", "Sample draft for review"));
     if (!question) {
+      if (state.lastResult) {
+        var fallback = el("div", "form-message trivia-result" + (state.lastResult.is_correct ? " ok" : " error"));
+        fallback.appendChild(el("p", "", state.lastResult.is_correct ? "That is right." : "That is not the answer this time."));
+        if (state.lastResult.explanation) fallback.appendChild(el("p", "", state.lastResult.explanation));
+        fallback.appendChild(el("p", "", "Points earned: " + (state.lastResult.points_awarded || 0)));
+        panel.appendChild(fallback);
+        var doneActions = el("div", "trivia-actions");
+        doneActions.appendChild(button("See round total", function () {
+          state.view = "summary";
+          render();
+        }));
+        panel.appendChild(doneActions);
+        return;
+      }
       panel.appendChild(el("p", "", "This round is not ready yet."));
       return;
     }

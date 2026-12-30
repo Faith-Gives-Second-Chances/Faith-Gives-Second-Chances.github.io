@@ -280,7 +280,6 @@ begin
     into v_round
   from public.trivia_rounds
   where user_id = v_uid
-    and finished_at is null
   order by started_at desc
   limit 1;
 
