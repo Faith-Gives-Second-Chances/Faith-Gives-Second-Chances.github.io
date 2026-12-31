@@ -1,0 +1,18 @@
+.the-way{margin:1.6rem 0 2rem}
+.the-way[hidden],.the-way-admin[hidden]{display:none!important}
+.the-way-progress{margin:1rem 0 1.3rem}
+.the-way-progress-bar{height:.7rem;background:var(--cream);border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.the-way-progress-bar span{display:block;height:100%;background:var(--gold);width:0}
+.the-way-phases{display:grid;gap:1rem}
+.the-way-phase h3{margin:.2rem 0 .6rem}
+.the-way-months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}
+.the-way-month{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:6px;padding:.9rem 1rem;font:inherit;color:inherit;cursor:pointer}
+.the-way-month:hover,.the-way-month:focus-visible{border-color:var(--gold)}
+.the-way-month strong{display:block;margin:.15rem 0 .35rem}
+.the-way-lesson{margin-top:1.2rem}
+.the-way-lesson .verse{margin-top:.4rem}
+.the-way-prompts{margin:.4rem 0 1rem}
+.the-way-admin{margin:1.6rem 0}
+.the-way-admin .admin-table{margin-top:.8rem}
+@media(max-width:780px){.the-way-months{grid-template-columns:1fr}}
+@media(max-width:375px){.the-way-month,.the-way-lesson{padding:.85rem .9rem}}
