@@ -1485,6 +1485,7 @@
   async function initRegister() {
     var form = document.getElementById("register-form");
     var messageEl = document.getElementById("form-message");
+    if (!form) return;
     if (!requireSetup(form, messageEl)) return;
 
     var session = await currentSession();
