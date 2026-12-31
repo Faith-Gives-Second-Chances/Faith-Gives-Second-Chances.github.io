@@ -693,6 +693,9 @@
     await loadProfileCard(session, profileInfo);
     await loadSectionHome(session, profileInfo);
     await loadMessenger(session, profileInfo);
+    if (window.F2CRelationships && window.F2CRelationships.afterMembers) {
+      await window.F2CRelationships.afterMembers();
+    }
   }
 
   var PHOTO_BUCKET = "member-photos";
@@ -1436,6 +1439,9 @@
     }
 
     await renderAdmin(session);
+    if (window.F2CRelationships && window.F2CRelationships.afterAdmin) {
+      await window.F2CRelationships.afterAdmin();
+    }
   }
 
   async function initLogin() {
