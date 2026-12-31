@@ -696,6 +696,9 @@
     if (window.F2CRelationships && window.F2CRelationships.afterMembers) {
       await window.F2CRelationships.afterMembers();
     }
+    if (window.F2CTrivia && window.F2CTrivia.mount) {
+      await window.F2CTrivia.mount(session, profileInfo);
+    }
   }
 
   var PHOTO_BUCKET = "member-photos";
